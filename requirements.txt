@@ -1,0 +1,17 @@
+# ── Core requirements (always needed) ──────────────────────────────────────
+flask>=2.3.0
+pytesseract>=0.3.10
+opencv-python>=4.8.0
+numpy>=1.24.0
+openpyxl>=3.1.2
+
+# ── Optional: AI hybrid parser (Groq cloud API) ─────────────────────────────
+# Only required if you use the "✨ Scan (AI)" / "✨ Re-parse with AI" buttons.
+# The app falls back to the regex parser automatically if this is missing
+# or if GROQ_API_KEY is not set.
+#
+# groq>=0.11.0
+#
+# You also MUST set the GROQ_API_KEY environment variable (see README.md).
+# Get a free key at https://console.groq.com/keys
+# NEVER hardcode your API key in source files.

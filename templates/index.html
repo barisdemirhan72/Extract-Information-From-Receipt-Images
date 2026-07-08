@@ -10,7 +10,7 @@
   --bg:#0f0e0c;--surface:#1a1916;--surface2:#222018;--border:#333128;
   --accent:#c9a84c;--accent2:#e8c97a;--accent-dim:rgba(201,168,76,0.12);
   --text:#e8e4d9;--text-dim:#9a9585;--text-muted:#5a5650;
-  --danger:#c0504a;--success:#4a9c6d;--info:#4a7fc0;
+  --danger:#c0504a;--success:#4a9c6d;--info:#4a7fc0;--ai:#9a6fd6;
   --radius:6px;
   --font-d:'DM Serif Display',serif;
   --font-m:'DM Mono',monospace;
@@ -51,6 +51,9 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
 .btn-info:hover:not(:disabled){background:rgba(74,127,192,.15);}
 .btn-warn{background:transparent;color:#c9924c;border-color:rgba(201,146,76,.4);}
 .btn-warn:hover:not(:disabled){background:rgba(201,146,76,.15);}
+.btn-ai{background:transparent;color:var(--ai);border-color:rgba(154,111,214,.45);}
+.btn-ai:hover:not(:disabled){background:rgba(154,111,214,.15);}
+.btn-ai.active{background:rgba(154,111,214,.18);box-shadow:inset 0 0 0 1px var(--ai);}
 .btn-sm{padding:3px 9px;font-size:11px;}
 .btn-block{width:100%;justify-content:center;}
 
@@ -103,7 +106,7 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
 .no-image p{font-size:11px;}
 .loading-overlay{position:absolute;inset:0;background:rgba(15,14,12,.75);display:none;align-items:center;justify-content:center;flex-direction:column;gap:8px;z-index:10;}
 .loading-overlay.show{display:flex;}
-.loading-text{font-size:11px;font-family:var(--font-m);color:var(--accent);}
+.loading-text{font-size:11px;font-family:var(--font-m);color:var(--accent);text-align:center;padding:0 16px;}
 
 /* Batch nav */
 .batch-nav{padding:6px 12px;border-bottom:1px solid var(--border);background:var(--surface2);display:flex;align-items:center;gap:8px;font-size:11px;font-family:var(--font-m);flex-shrink:0;}
@@ -112,23 +115,51 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
 /* Data viewer / split */
 .data-viewer{display:flex;flex-direction:column;overflow:hidden;}
 .split-view{flex:1;display:flex;flex-direction:column;overflow:hidden;}
-.split-raw{display:flex;flex-direction:column;flex:1 1 45%;min-height:0;border-bottom:2px solid var(--accent);}
-.split-json{display:flex;flex-direction:column;flex:1 1 55%;min-height:0;overflow:hidden;}
-.split-label{padding:4px 12px;font-size:10px;font-family:var(--font-m);font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);background:var(--surface2);border-bottom:1px solid var(--border);flex-shrink:0;display:flex;align-items:center;gap:5px;}
+.split-raw{display:flex;flex-direction:column;flex:1 1 42%;min-height:0;border-bottom:2px solid var(--accent);}
+.split-json{display:flex;flex-direction:column;flex:1 1 58%;min-height:0;overflow:hidden;}
+.split-label{padding:4px 12px;font-size:10px;font-family:var(--font-m);font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);background:var(--surface2);border-bottom:1px solid var(--border);flex-shrink:0;display:flex;align-items:center;gap:5px;justify-content:space-between;}
 .split-label::before{content:'';display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--accent);opacity:.7;}
+.split-label-left{display:flex;align-items:center;gap:5px;}
 #raw-text-area{flex:1;width:100%;background:#0a0908;color:#c8e6c9;font-family:var(--font-m);font-size:11px;border:none;padding:10px 12px;resize:none;line-height:1.7;outline:none;}
 #raw-text-area::placeholder{color:var(--text-muted);}
 .split-json-body{flex:1;overflow-y:auto;padding:10px 12px;}
 .split-json-body::-webkit-scrollbar{width:3px;}
 .split-json-body::-webkit-scrollbar-thumb{background:var(--border);}
 
+/* AI re-parse toolbar inside raw text label */
+.ai-mini-btn{
+  font-family:var(--font-m);font-size:9px;letter-spacing:.08em;text-transform:uppercase;
+  padding:2px 8px;border-radius:10px;border:1px solid rgba(154,111,214,.45);
+  background:rgba(154,111,214,.08);color:var(--ai);cursor:pointer;transition:all .15s;
+  display:inline-flex;align-items:center;gap:4px;
+}
+.ai-mini-btn:hover{background:rgba(154,111,214,.2);}
+.ai-mini-btn:disabled{opacity:.4;cursor:not-allowed;}
+
 /* JSON fields */
-.json-field{margin-bottom:9px;}
-.json-field label{display:block;font-size:9px;color:var(--accent);font-family:var(--font-m);text-transform:uppercase;letter-spacing:.1em;margin-bottom:3px;}
-.json-field input,.json-field textarea{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:6px 9px;font-family:var(--font-m);font-size:11px;transition:border-color .15s;}
+.json-field{margin-bottom:9px;position:relative;}
+.json-field label{display:flex;align-items:center;justify-content:space-between;font-size:9px;color:var(--accent);font-family:var(--font-m);text-transform:uppercase;letter-spacing:.1em;margin-bottom:3px;}
+.json-field input,.json-field textarea{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:6px 9px;font-family:var(--font-m);font-size:11px;transition:border-color .15s,box-shadow .15s;}
 .json-field input:focus,.json-field textarea:focus{outline:none;border-color:var(--accent);}
-.json-field textarea{resize:vertical;min-height:120px;}
+.json-field textarea{resize:vertical;min-height:110px;}
 .num-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+
+/* field-level change highlight (eased after AI re-parse) */
+.json-field input.ai-updated,.json-field textarea.ai-updated{
+  border-color:var(--ai);
+  box-shadow:0 0 0 2px rgba(154,111,214,.18);
+  animation:aiflash 1.6s ease-out;
+}
+@keyframes aiflash{
+  0%{background:rgba(154,111,214,.25);}
+  100%{background:var(--bg);}
+}
+.field-tag{
+  font-size:8px;padding:1px 5px;border-radius:8px;font-family:var(--font-m);
+  letter-spacing:.06em;text-transform:none;
+}
+.field-tag.ai{background:rgba(154,111,214,.18);color:var(--ai);border:1px solid rgba(154,111,214,.4);}
+.field-tag.regex{background:rgba(74,127,192,.15);color:#7aaee8;border:1px solid rgba(74,127,192,.35);}
 
 /* Turkish fields */
 .lang-section{display:none;}
@@ -137,6 +168,10 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
 /* Mid actions */
 .mid-actions{padding:8px 12px;background:var(--surface2);border-top:1px solid var(--border);display:flex;gap:6px;flex-wrap:wrap;align-items:center;flex-shrink:0;}
 #scan-result-label{font-size:10px;color:var(--text-muted);font-family:var(--font-m);}
+#parser-badge{font-size:9px;font-family:var(--font-m);padding:2px 8px;border-radius:10px;letter-spacing:.06em;}
+#parser-badge.llm{background:rgba(154,111,214,.18);color:var(--ai);border:1px solid rgba(154,111,214,.4);}
+#parser-badge.regex{background:rgba(74,127,192,.15);color:#7aaee8;border:1px solid rgba(74,127,192,.35);}
+#parser-badge.fallback{background:rgba(201,146,76,.15);color:#c9924c;border:1px solid rgba(201,146,76,.35);}
 
 /* RIGHT PANEL */
 .right-actions{display:flex;flex-direction:column;gap:7px;padding:12px;}
@@ -145,6 +180,7 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
 
 /* SPINNER */
 .spinner{width:13px;height:13px;border:2px solid rgba(201,168,76,.3);border-top-color:var(--accent);border-radius:50%;animation:spin .6s linear infinite;display:inline-block;}
+.spinner.ai{border-color:rgba(154,111,214,.3);border-top-color:var(--ai);}
 @keyframes spin{to{transform:rotate(360deg);}}
 
 /* MODALS */
@@ -185,6 +221,17 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
 .lang-option .lang-steps{font-size:9px;color:var(--text-muted);margin-top:5px;font-family:var(--font-m);}
 .lang-badge-sm{font-family:var(--font-m);font-size:10px;color:var(--accent);background:rgba(201,168,76,.1);border:1px solid rgba(201,168,76,.3);padding:2px 7px;border-radius:3px;white-space:nowrap;margin-top:2px;}
 
+/* AI mode modal */
+.ai-modal{max-width:520px;}
+.ai-option{background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:8px;cursor:pointer;transition:all .15s;}
+.ai-option:hover{border-color:var(--ai);}
+.ai-option.selected{border-color:var(--ai);background:rgba(154,111,214,.08);}
+.ai-option .ai-name{font-weight:600;font-size:13px;display:flex;align-items:center;gap:8px;}
+.ai-option .ai-desc{font-size:11px;color:var(--text-muted);margin-top:5px;line-height:1.6;}
+.ai-pill{font-family:var(--font-m);font-size:9px;padding:2px 7px;border-radius:3px;}
+.ai-pill.fast{background:rgba(74,127,192,.15);color:#7aaee8;border:1px solid rgba(74,127,192,.35);}
+.ai-pill.smart{background:rgba(154,111,214,.18);color:var(--ai);border:1px solid rgba(154,111,214,.4);}
+
 /* Batch review modal */
 .batch-modal{max-width:640px;}
 .batch-item-card{background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:10px;overflow:hidden;}
@@ -200,6 +247,7 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
 .batch-status-badge{font-size:9px;padding:2px 7px;border-radius:3px;font-family:var(--font-m);}
 .batch-status-badge.ok{background:rgba(74,156,109,.2);color:#6ec99a;border:1px solid rgba(74,156,109,.4);}
 .batch-status-badge.err{background:rgba(192,80,74,.2);color:#e87a74;border:1px solid rgba(192,80,74,.4);}
+.batch-status-badge.llm{background:rgba(154,111,214,.18);color:var(--ai);border:1px solid rgba(154,111,214,.4);}
 
 /* Doc modal */
 .doc-section{margin-bottom:18px;}
@@ -211,10 +259,11 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
 
 /* Toast */
 #toast-container{position:fixed;bottom:18px;right:18px;z-index:9999;display:flex;flex-direction:column;gap:6px;}
-.toast{background:var(--surface);border:1px solid var(--border);color:var(--text);padding:9px 14px;border-radius:var(--radius);font-size:12px;max-width:300px;box-shadow:0 4px 20px rgba(0,0,0,.5);animation:slideIn .2s ease;}
+.toast{background:var(--surface);border:1px solid var(--border);color:var(--text);padding:9px 14px;border-radius:var(--radius);font-size:12px;max-width:320px;box-shadow:0 4px 20px rgba(0,0,0,.5);animation:slideIn .2s ease;}
 .toast.success{border-color:rgba(74,156,109,.6);color:#6ec99a;}
 .toast.error{border-color:rgba(192,80,74,.6);color:#e87a74;}
 .toast.info{border-color:rgba(74,127,192,.6);color:#7aaee8;}
+.toast.ai{border-color:rgba(154,111,214,.6);color:var(--ai);}
 @keyframes slideIn{from{transform:translateX(20px);opacity:0;}to{transform:translateX(0);opacity:1;}}
 
 /* Progress bar for batch */
@@ -251,10 +300,10 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
   </div>
 
   <div class="action-bar">
-    <button class="btn btn-primary btn-sm" onclick="scanSelected()">🔍 Scan Receipt</button>
-    <button class="btn btn-warn btn-sm"    onclick="scanAllSelected()">⚡ Scan All Selected</button>
-    <button class="btn btn-secondary btn-sm" onclick="document.getElementById('file-input').click()">📎 Upload</button>
-    <button class="btn btn-danger btn-sm"    onclick="deleteSelected()">🗑 Delete</button>
+    <button class="btn btn-primary btn-sm" onclick="scanSelected()">🔍 Scan (Regex)</button>
+    <button class="btn btn-ai btn-sm" id="btn-scan-ai" onclick="scanSelectedAI()">✨ Scan (AI)</button>
+    <button class="btn btn-warn btn-sm" onclick="scanAllSelected()">⚡ Scan All Selected</button>
+    <button class="btn btn-danger btn-sm" onclick="deleteSelected()">🗑 Delete</button>
   </div>
 
   <div class="panel-body" id="receipt-list-body">
@@ -304,7 +353,7 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
         </div>
         <img id="preview-img" src="" alt="Receipt preview"/>
         <div class="loading-overlay" id="scan-loading">
-          <div class="spinner"></div>
+          <div class="spinner" id="scan-spinner"></div>
           <div class="loading-text" id="scan-loading-text">Scanning…</div>
         </div>
       </div>
@@ -329,12 +378,25 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
       <div class="split-view">
         <!-- RAW -->
         <div class="split-raw">
-          <div class="split-label">Raw OCR Text</div>
-          <textarea id="raw-text-area" placeholder="Raw OCR text will appear here after scanning…"></textarea>
+          <div class="split-label">
+            <span class="split-label-left">Raw OCR Text</span>
+            <span style="display:flex;gap:6px;align-items:center;">
+              <button class="ai-mini-btn" id="btn-reparse-ai" onclick="reparseWithAI()" title="Send the (possibly edited) raw text above to the Groq AI parser and re-fill the fields below">
+                ✨ Re-parse with AI
+              </button>
+              <button class="ai-mini-btn" id="btn-reparse-regex" onclick="reparseWithRegex()" title="Re-run the fast regex parser on the (possibly edited) raw text above" style="border-color:var(--border);color:var(--text-dim);background:transparent;">
+                ↺ Re-parse (Regex)
+              </button>
+            </span>
+          </div>
+          <textarea id="raw-text-area" placeholder="Raw OCR text will appear here after scanning… You can edit OCR typos here, then click 'Re-parse with AI' to refresh the fields below without rescanning the image."></textarea>
         </div>
         <!-- JSON EDITOR -->
         <div class="split-json">
-          <div class="split-label">JSON Editor — <span id="lang-tag" style="color:var(--text-muted);font-size:9px;font-weight:400;">English fields</span></div>
+          <div class="split-label">
+            <span class="split-label-left">Structured Fields — <span id="lang-tag" style="color:var(--text-muted);font-size:9px;font-weight:400;">English</span></span>
+            <span id="parser-badge" class="regex" style="display:none;"></span>
+          </div>
           <div class="split-json-body">
 
             <!-- ENGLISH FIELDS -->
@@ -374,8 +436,8 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
   <!-- Mid action bar -->
   <div class="mid-actions">
     <button class="btn btn-secondary btn-sm" onclick="scrollToRaw()">📄 Raw Text</button>
-    <button class="btn btn-secondary btn-sm" onclick="scrollToJson()">{ } JSON</button>
-    <button class="btn btn-success btn-sm"   onclick="saveToDatabase()">💾 Save to DB</button>
+    <button class="btn btn-secondary btn-sm" onclick="scrollToJson()">{ } Fields</button>
+    <button class="btn btn-success btn-sm"   onclick="saveToDatabase()" id="btn-save-db">💾 Save to DB</button>
     <button class="btn btn-primary btn-sm"   onclick="openDbModal()">🗄 Database</button>
     <button class="btn btn-info btn-sm"      onclick="exportCurrentFile()">📥 Save Files</button>
     <div style="flex:1;"></div>
@@ -392,8 +454,13 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
   <div class="right-actions">
     <button class="btn btn-primary btn-block"   onclick="openDbModal()">🗄 View Database</button>
     <div class="right-divider"></div>
+    <div class="right-label">AI Parsing</div>
+    <button class="btn btn-ai btn-block"        onclick="openAiModal()">✨ AI Parser Settings</button>
+    <button class="btn btn-secondary btn-block" onclick="reparseWithAI()">↻ Re-parse Current with AI</button>
+    <div class="right-divider"></div>
     <div class="right-label">Batch</div>
-    <button class="btn btn-warn btn-block"      onclick="scanAllSelected()">⚡ Scan Selected</button>
+    <button class="btn btn-warn btn-block"      onclick="scanAllSelected()">⚡ Scan Selected (Regex)</button>
+    <button class="btn btn-ai btn-block"        onclick="scanAllSelectedAI()">✨ Scan Selected (AI)</button>
     <button class="btn btn-secondary btn-block" onclick="openBatchReviewModal()">📋 Review Batch</button>
     <button class="btn btn-info btn-block"      onclick="exportBatchFiles()">💾 Save Files (ZIP)</button>
     <div class="right-divider"></div>
@@ -448,6 +515,62 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
   </div>
 </div>
 
+<!-- ══════════════════ AI PARSER MODAL ══════════════════ -->
+<div class="modal-overlay" id="ai-modal">
+  <div class="modal ai-modal">
+    <div class="modal-header">
+      <div class="modal-title">✨ AI Parser Settings</div>
+      <button class="modal-close" onclick="closeAiModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:11px;color:var(--text-muted);margin-bottom:14px;font-family:var(--font-m);line-height:1.7;">
+        Tesseract still does the OCR step exactly as before — these settings only change
+        how the raw OCR text is turned into structured fields.
+      </p>
+
+      <div class="ai-option selected" id="parser-opt-regex" onclick="selectParserMode('regex')">
+        <div class="ai-name">⚡ Regex Parser <span class="ai-pill fast">FAST · DEFAULT</span></div>
+        <div class="ai-desc">
+          Rule-based field extraction using regular expressions. Instant, no extra
+          dependencies, but brittle when OCR text has typos, unusual layouts,
+          or formats the regex rules don't anticipate.
+        </div>
+      </div>
+
+      <div class="ai-option" id="parser-opt-llm" onclick="selectParserMode('llm')">
+        <div class="ai-name">✨ AI Parser (Groq Cloud) <span class="ai-pill smart">AI · MORE FLEXIBLE</span></div>
+        <div class="ai-desc">
+          The same raw Tesseract OCR text is sent to a Groq-hosted language
+          model (llama-3.3-70b-versatile) over the cloud API, which returns
+          the same JSON structure as the regex parser but can handle messy
+          text, unusual receipt layouts, and minor OCR typos far better than
+          fixed regex rules.
+          <br/><br/>
+          <strong style="color:var(--ai)">Setup required (one-time):</strong><br/>
+          <code style="font-family:var(--font-m);color:var(--accent);">pip install groq</code><br/>
+          Set the <code style="font-family:var(--font-m);color:var(--accent);">GROQ_API_KEY</code>
+          environment variable with a key from
+          <a href="https://console.groq.com/keys" target="_blank" style="color:var(--ai);">console.groq.com/keys</a>
+          (see README for OS-specific instructions).
+          <br/><br/>
+          No model download, no GPU needed — each parse is a single API
+          request. If the package or API key are missing, or the request
+          fails, the app automatically falls back to the regex parser and
+          tells you via the "regex_fallback" badge.
+        </div>
+      </div>
+
+
+      <div style="margin-top:14px;padding:12px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);font-size:11px;color:var(--text-muted);font-family:var(--font-m);line-height:1.8;">
+        💡 <strong style="color:var(--text)">Tip:</strong> You can also fix obvious OCR typos directly
+        in the <em>Raw OCR Text</em> box, then click <strong style="color:var(--ai)">"✨ Re-parse with AI"</strong>
+        (next to the Raw OCR Text label) to re-extract fields from your corrected text —
+        without re-running OCR on the image at all.
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ══════════════════ LANG MODAL ══════════════════ -->
 <div class="modal-overlay" id="lang-modal">
   <div class="modal lang-modal">
@@ -479,7 +602,7 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
       </div>
 
       <div style="margin-top:12px;padding:10px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);font-size:11px;color:var(--text-muted);font-family:var(--font-m);line-height:1.7;">
-        ℹ️ Turkish requires <code style="color:var(--accent)">tur.traineddata</code> in <code style="color:var(--accent)">C:\Program Files\Tesseract-OCR\tessdata\</code>
+        ℹ️ Turkish requires <code style="color:var(--accent)">tur.traineddata</code> in <code style="color:var(--accent)">C:\\Program Files\\Tesseract-OCR\\tessdata\\</code>
       </div>
     </div>
   </div>
@@ -498,12 +621,20 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
         <p>Receipt Scanner &amp; Store extracts structured data from receipt images using Tesseract OCR and stores results in SQLite. Supports English (<code>ocr_eng.py</code>) and Turkish (<code>ocr_tr.py</code>) pipelines.</p>
       </div>
       <div class="doc-section">
+        <h3>Two Ways to Parse OCR Text</h3>
+        <ul>
+          <li><strong>Regex (default, fast):</strong> Rule-based field extraction. Instant, no dependencies, but can miss fields on unusual formats or OCR typos.</li>
+          <li><strong>AI (Groq Cloud):</strong> The same raw OCR text is sent to a Groq-hosted language model (llama-3.3-70b-versatile), which returns the same JSON schema but handles messy/unusual text far more gracefully. Requires <code>pip install groq</code> and a <code>GROQ_API_KEY</code> environment variable (free key at <a href="https://console.groq.com/keys" target="_blank" style="color:var(--ai);">console.groq.com/keys</a>). Falls back to regex automatically if unavailable.</li>
+        </ul>
+      </div>
+      <div class="doc-section">
         <h3>Single Receipt Workflow</h3>
         <ul>
           <li>Upload receipt images via drag-drop or the Upload button</li>
           <li>Click a receipt to select and preview it</li>
-          <li>Click <code>Scan Receipt</code> — runs OCR through <code>ocr_engine.py</code></li>
-          <li>Review &amp; edit the Raw Text and JSON fields</li>
+          <li>Click <code>🔍 Scan (Regex)</code> or <code>✨ Scan (AI)</code> — runs OCR through <code>ocr_engine.py</code> and parses with the chosen method</li>
+          <li>Review &amp; edit the Raw Text and structured fields</li>
+          <li>If you edit the Raw Text, click <code>✨ Re-parse with AI</code> or <code>↺ Re-parse (Regex)</code> to refresh the fields below — without rescanning the image</li>
           <li>Click <code>Save to DB</code> to persist, or <code>Save Files</code> for raw.txt + data.json</li>
         </ul>
       </div>
@@ -511,20 +642,21 @@ header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
         <h3>Batch Scan Workflow</h3>
         <ul>
           <li>Check the checkboxes on multiple receipts in the left panel</li>
-          <li>Click <code>Scan All Selected</code> or <code>⚡ Scan Selected</code> in the right panel</li>
+          <li>Click <code>Scan All Selected</code> (regex) or <code>Scan Selected (AI)</code> in the right panel</li>
           <li>Use the batch navigator (Prev / Next) in the middle panel to review each result</li>
           <li>Click <code>Review All &amp; Save</code> to open the batch modal — edit each receipt before saving</li>
-          <li>Click <code>Save All to DB</code> in the modal, or <code>Download Files (ZIP)</code> to get raw.txt + data.json for every receipt</li>
+          <li>Click <code>Save All to DB</code> in the modal, or <code>Download Files (ZIP)</code> for raw.txt + data.json per receipt</li>
         </ul>
       </div>
       <div class="doc-section">
         <h3>Database</h3>
-        <p>English receipts → <code>receipts</code> table. Turkish receipts → <code>receipts_tr</code> table. Switch tabs in the Database modal to view each. Export either to a styled <code>.xlsx</code> file.</p>
+        <p>English receipts → <code>receipts_eng</code> table. Turkish receipts → <code>receipts_tr</code> table. Switch tabs in the Database modal to view each. Export either to a styled <code>.xlsx</code> file.</p>
       </div>
       <div class="doc-section">
         <h3>Setup</h3>
         <ul>
           <li><code>pip install flask pytesseract opencv-python numpy openpyxl</code></li>
+          <li>For AI parsing: <code>pip install groq</code> and set the <code>GROQ_API_KEY</code> environment variable (free key at <a href="https://console.groq.com/keys" target="_blank" style="color:var(--ai);">console.groq.com/keys</a>)</li>
           <li>Tesseract installed + <code>tur.traineddata</code> for Turkish</li>
           <li>Run: <code>python app.py</code> → open <code>http://localhost:5000</code></li>
         </ul>
@@ -543,10 +675,11 @@ let currentLang     = 'eng';
 let currentRaw      = '';
 let currentStructured = null;
 let checkedFiles    = new Set();
-let batchResults    = [];   // [{filename, raw, structured, lang, error?}]
+let batchResults    = [];   // [{filename, raw, structured, lang, error?, parser?}]
 let batchIndex      = 0;
 let dbLang          = 'eng';
 let scannedCount    = 0;
+let parserMode      = 'regex'; // 'regex' | 'llm' -- default for the "AI" buttons
 
 // ── UPLOAD ─────────────────────────────────────────────────────────────────
 function uploadFiles(files) {
@@ -615,11 +748,22 @@ function selectReceipt(el, filename){
   if(br && !br.error){ showResult(br); }
 }
 
-// ── SINGLE SCAN ───────────────────────────────────────────────────────────
+// ── SCAN (REGEX, single) ───────────────────────────────────────────────────
 function scanSelected(){
+  doScan('/scan', false);
+}
+// ── SCAN (AI, single) ──────────────────────────────────────────────────────
+function scanSelectedAI(){
+  doScan('/scan_llm', true);
+}
+
+function doScan(endpoint, isAi){
   if(!selectedFile){ toast('Select a receipt first','error'); return; }
-  setScanLoading(true,'Scanning with '+currentLang.toUpperCase()+'…');
-  fetch('/scan',{method:'POST',headers:{'Content-Type':'application/json'},
+  setScanLoading(true, isAi
+    ? 'Running Tesseract OCR, then parsing with the Groq AI parser…'
+    : 'Scanning with '+currentLang.toUpperCase()+'…', isAi);
+
+  fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({filename:selectedFile, lang:currentLang})})
   .then(r=>r.json())
   .then(d=>{
@@ -628,9 +772,10 @@ function scanSelected(){
       showResult(d);
       updateDot(selectedFile,'done'); setMeta(selectedFile,'✓ scanned');
       scannedCount++; document.getElementById('scanned-count').textContent=scannedCount;
-      const model = currentLang==='tur'?'ocr_tr':'ocr_eng';
-      document.getElementById('scan-result-label').textContent=`✓ Done · ${model}`;
-      toast('Scan complete — '+model,'success');
+      announceParser(d.parser);
+      const label = d.parser==='llm' ? 'AI (Groq)' : (d.parser==='regex_fallback' ? 'AI requested → fell back to regex' : 'Regex');
+      document.getElementById('scan-result-label').textContent=`✓ Done · ${label}`;
+      toast('Scan complete — parser: '+label, d.parser==='llm'?'ai':'success');
     } else {
       toast(d.error||'Scan failed','error');
       updateDot(selectedFile,'error'); setMeta(selectedFile,'✗ error');
@@ -640,15 +785,21 @@ function scanSelected(){
   .catch(e=>{ setScanLoading(false); toast('Network error: '+e.message,'error'); });
 }
 
-// ── BATCH SCAN ────────────────────────────────────────────────────────────
-function scanAllSelected(){
+// ── BATCH SCAN (REGEX) ─────────────────────────────────────────────────────
+function scanAllSelected(){ doBatchScan('/scan_batch', false); }
+// ── BATCH SCAN (AI) ────────────────────────────────────────────────────────
+function scanAllSelectedAI(){ doBatchScan('/scan_batch_llm', true); }
+
+function doBatchScan(endpoint, isAi){
   if(checkedFiles.size===0){ toast('Check at least one receipt','error'); return; }
   const files = [...checkedFiles];
   files.forEach(f=>{ updateDot(f,'queued'); setMeta(f,'queued'); });
-  setScanLoading(true,`Scanning ${files.length} receipt(s)…`);
+  setScanLoading(true, isAi
+    ? `Scanning ${files.length} receipt(s) with Tesseract + the Groq AI parser… this can take a moment.`
+    : `Scanning ${files.length} receipt(s)…`, isAi);
   batchResults = [];
 
-  fetch('/scan_batch',{method:'POST',headers:{'Content-Type':'application/json'},
+  fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({filenames:files, lang:currentLang})})
   .then(r=>r.json())
   .then(d=>{
@@ -656,15 +807,23 @@ function scanAllSelected(){
     if(!d.success){ toast(d.error||'Batch scan failed','error'); return; }
     batchResults = d.results;
     batchIndex   = 0;
-    let ok=0, err=0;
+    let ok=0, err=0, llm=0, fallback=0;
     d.results.forEach(r=>{
       if(r.error){ updateDot(r.filename,'error'); setMeta(r.filename,'✗ error'); err++; }
-      else { updateDot(r.filename,'done'); setMeta(r.filename,'✓ scanned'); ok++; scannedCount++; }
+      else {
+        updateDot(r.filename,'done');
+        if(r.parser==='llm'){ setMeta(r.filename,'✓ AI'); llm++; }
+        else if(r.parser==='regex_fallback'){ setMeta(r.filename,'✓ AI→regex'); fallback++; }
+        else { setMeta(r.filename,'✓ scanned'); }
+        ok++; scannedCount++;
+      }
     });
     document.getElementById('scanned-count').textContent = scannedCount;
     showBatchNav();
     showResult(batchResults[0]);
-    toast(`Batch done — ${ok} OK, ${err} failed`,'success');
+    let msg = `Batch done — ${ok} OK, ${err} failed`;
+    if(isAi) msg += ` (${llm} via AI, ${fallback} fell back to regex)`;
+    toast(msg, err? 'info':'success');
   })
   .catch(e=>{ setScanLoading(false); toast('Network error: '+e.message,'error'); });
 }
@@ -684,7 +843,6 @@ function batchNav(dir){
   updateBatchNavLabel();
   if(r && !r.error){
     showResult(r);
-    // sync preview
     const item = document.querySelector(`.receipt-item[data-filename="${r.filename}"]`);
     if(item) selectReceipt(item, r.filename);
   }
@@ -697,29 +855,51 @@ function showResult(d){
   document.getElementById('raw-text-area').value = currentRaw;
   if(d.lang==='tur'){ populateTurFields(d.structured); }
   else               { populateEngFields(d.structured); }
+  announceParser(d.parser);
+}
+
+function announceParser(parser){
+  const badge = document.getElementById('parser-badge');
+  if(!parser){ badge.style.display='none'; return; }
+  badge.style.display='inline-flex';
+  if(parser==='llm'){ badge.className='llm'; badge.textContent='✨ AI Parser (Groq)'; }
+  else if(parser==='regex_fallback'){ badge.className='fallback'; badge.textContent='⚠ AI unavailable → regex fallback'; }
+  else { badge.className='regex'; badge.textContent='⚡ Regex parser'; }
 }
 
 // ── POPULATE ENG / TUR FIELDS ─────────────────────────────────────────────
-function populateEngFields(s){
+function populateEngFields(s, flashAi){
   if(!s) return;
-  document.getElementById('f-company').value  = s.company_name||'';
-  document.getElementById('f-date').value     = s.date||'';
-  document.getElementById('f-subtotal').value = s.subtotal||0;
-  document.getElementById('f-tax').value      = s.tax||0;
-  document.getElementById('f-gratuity').value = s.gratuity||0;
-  document.getElementById('f-total').value    = s.total||0;
-  document.getElementById('f-items').value    = JSON.stringify(s.items||[],null,2);
+  setField('f-company', s.company_name||'', flashAi);
+  setField('f-date', s.date||'', flashAi);
+  setField('f-subtotal', s.subtotal||0, flashAi);
+  setField('f-tax', s.tax||0, flashAi);
+  setField('f-gratuity', s.gratuity||0, flashAi);
+  setField('f-total', s.total||0, flashAi);
+  setField('f-items', JSON.stringify(s.items||[],null,2), flashAi);
 }
-function populateTurFields(s){
+function populateTurFields(s, flashAi){
   if(!s) return;
-  document.getElementById('f-sirket').value  = s.sirket_adi||'';
-  document.getElementById('f-tarih').value   = s.tarih||'';
-  document.getElementById('f-saat').value    = s.saat||'';
-  document.getElementById('f-vkn').value     = s.vkn||'';
-  document.getElementById('f-fisno').value   = s.fis_no||'';
-  document.getElementById('f-kdv').value     = s.toplam_kdv||0;
-  document.getElementById('f-tutar').value   = s.toplam_tutar||0;
-  document.getElementById('f-urunler').value = JSON.stringify(s.urunler||[],null,2);
+  setField('f-sirket', s.sirket_adi||'', flashAi);
+  setField('f-tarih', s.tarih||'', flashAi);
+  setField('f-saat', s.saat||'', flashAi);
+  setField('f-vkn', s.vkn||'', flashAi);
+  setField('f-fisno', s.fis_no||'', flashAi);
+  setField('f-kdv', s.toplam_kdv||0, flashAi);
+  setField('f-tutar', s.toplam_tutar||0, flashAi);
+  setField('f-urunler', JSON.stringify(s.urunler||[],null,2), flashAi);
+}
+function setField(id, value, flashAi){
+  const el = document.getElementById(id);
+  if(!el) return;
+  el.value = value;
+  if(flashAi){
+    el.classList.remove('ai-updated');
+    // restart animation
+    void el.offsetWidth;
+    el.classList.add('ai-updated');
+    setTimeout(()=>el.classList.remove('ai-updated'), 1700);
+  }
 }
 function clearAllFields(){
   ['f-company','f-date','f-subtotal','f-tax','f-gratuity','f-total','f-items',
@@ -756,6 +936,50 @@ function getFormData(){
   };
 }
 
+// ── RE-PARSE RAW TEXT (no OCR) ─────────────────────────────────────────────
+function reparseWithAI(){
+  const raw = document.getElementById('raw-text-area').value;
+  if(!raw.trim()){ toast('Nothing in the Raw OCR Text box to parse','error'); return; }
+  const btn = document.getElementById('btn-reparse-ai');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner ai" style="width:9px;height:9px;"></span> Parsing…';
+
+  fetch('/reparse_llm',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({raw, lang:currentLang})})
+  .then(r=>r.json())
+  .then(d=>{
+    btn.disabled=false; btn.innerHTML='✨ Re-parse with AI';
+    if(!d.success){ toast(d.error||'Re-parse failed','error'); return; }
+    currentStructured = d.structured;
+    if(currentLang==='tur') populateTurFields(d.structured, true);
+    else populateEngFields(d.structured, true);
+    announceParser(d.parser);
+    if(d.parser==='llm') toast('Fields refreshed by Groq AI parser','ai');
+    else toast('AI unavailable — fell back to regex parser','info');
+  })
+  .catch(e=>{ btn.disabled=false; btn.innerHTML='✨ Re-parse with AI'; toast('Network error: '+e.message,'error'); });
+}
+
+function reparseWithRegex(){
+  const raw = document.getElementById('raw-text-area').value;
+  if(!raw.trim()){ toast('Nothing in the Raw OCR Text box to parse','error'); return; }
+  const btn = document.getElementById('btn-reparse-regex');
+  btn.disabled = true;
+
+  fetch('/reparse_regex',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({raw, lang:currentLang})})
+  .then(r=>r.json())
+  .then(d=>{
+    btn.disabled=false;
+    if(!d.success){ toast(d.error||'Re-parse failed','error'); return; }
+    currentStructured = d.structured;
+    if(currentLang==='tur') populateTurFields(d.structured, true);
+    else populateEngFields(d.structured, true);
+    announceParser(d.parser);
+    toast('Fields refreshed by regex parser','success');
+  })
+  .catch(e=>{ btn.disabled=false; toast('Network error: '+e.message,'error'); });
+}
+
 // ── DELETE ────────────────────────────────────────────────────────────────
 function deleteSelected(){
   if(!selectedFile){ toast('Select a receipt first','error'); return; }
@@ -772,6 +996,7 @@ function deleteSelected(){
       document.getElementById('preview-filename').textContent='No receipt selected';
       clearAllFields();
       document.getElementById('raw-text-area').value='';
+      document.getElementById('parser-badge').style.display='none';
       refreshUploadList(d.uploads); updateSelectedCount();
       toast('Receipt deleted','success');
     } else toast(d.error||'Delete failed','error');
@@ -849,7 +1074,6 @@ function exportBatchFiles(){
   const records = batchResults.filter(r=>!r.error);
   if(!records.length){ toast('No scanned results to export','error'); return; }
 
-  // Pull edited values from batch modal if open
   const cards = document.querySelectorAll('.batch-item-card');
   if(cards.length){
     cards.forEach(card=>{
@@ -915,11 +1139,16 @@ function openBatchReviewModal(){
   ok.forEach(r=>{
     const s=r.structured||{};
     const lang=r.lang||'eng';
+    const flagEmoji = lang==='tur' ? '🇹🇷' : '🇬🇧';
+    let badge = '<span class="batch-status-badge ok">✓ Regex</span>';
+    if(r.parser==='llm') badge = '<span class="batch-status-badge llm">✨ AI</span>';
+    else if(r.parser==='regex_fallback') badge = '<span class="batch-status-badge ok">⚠ AI→Regex</span>';
+
     if(lang==='tur'){
       html+=`<div class="batch-item-card" data-filename="${r.filename}" data-lang="tur">
         <div class="batch-item-header">
-          <span class="batch-item-name">🇹🇷 ${r.filename}</span>
-          <span class="batch-status-badge ok">✓ OK</span>
+          <span class="batch-item-name">${flagEmoji} ${r.filename}</span>
+          ${badge}
         </div>
         <div class="batch-item-body">
           <div class="batch-field"><label>Şirket Adı</label><input class="bf-sirket" value="${s.sirket_adi||''}"/></div>
@@ -937,8 +1166,8 @@ function openBatchReviewModal(){
     } else {
       html+=`<div class="batch-item-card" data-filename="${r.filename}" data-lang="eng">
         <div class="batch-item-header">
-          <span class="batch-item-name">🇬🇧 ${r.filename}</span>
-          <span class="batch-status-badge ok">✓ OK</span>
+          <span class="batch-item-name">${flagEmoji} ${r.filename}</span>
+          ${badge}
         </div>
         <div class="batch-item-body">
           <div class="batch-field"><label>Company Name</label><input class="bf-company" value="${s.company_name||''}"/></div>
@@ -1037,14 +1266,23 @@ function selectLang(el, langCode, langName, modelName){
   currentLang = langCode;
   const flag = langCode==='tur'?'🇹🇷':'🇬🇧';
   document.getElementById('current-lang-badge').textContent = flag+' '+langCode.toUpperCase()+' — '+modelName;
-  // Switch JSON field sections
   document.getElementById('eng-fields').classList.toggle('show', langCode==='eng');
   document.getElementById('tur-fields').classList.toggle('show', langCode==='tur');
-  document.getElementById('lang-tag').textContent = langCode==='tur'?'Turkish fields':'English fields';
+  document.getElementById('lang-tag').textContent = langCode==='tur'?'Turkish':'English';
   clearAllFields();
   document.getElementById('raw-text-area').value='';
+  document.getElementById('parser-badge').style.display='none';
   toast('Language: '+langName+' | Model: '+modelName,'success');
   closeLangModal();
+}
+
+// ── AI PARSER MODAL ───────────────────────────────────────────────────────
+function openAiModal(){ document.getElementById('ai-modal').classList.add('open'); }
+function closeAiModal(){ document.getElementById('ai-modal').classList.remove('open'); }
+function selectParserMode(mode){
+  parserMode = mode;
+  document.getElementById('parser-opt-regex').classList.toggle('selected', mode==='regex');
+  document.getElementById('parser-opt-llm').classList.toggle('selected', mode==='llm');
 }
 
 // ── DOC MODAL ─────────────────────────────────────────────────────────────
@@ -1057,10 +1295,11 @@ document.querySelectorAll('.modal-overlay').forEach(o=>{
 });
 
 // ── UI HELPERS ────────────────────────────────────────────────────────────
-function setScanLoading(on, text=''){
+function setScanLoading(on, text='', isAi=false){
   const ol=document.getElementById('scan-loading');
   ol.classList.toggle('show',on);
   if(text) document.getElementById('scan-loading-text').textContent=text;
+  document.getElementById('scan-spinner').className = isAi ? 'spinner ai' : 'spinner';
 }
 function updateDot(fn, state){
   const d=document.getElementById('dot-'+fn);
@@ -1083,7 +1322,6 @@ function scrollToRaw(){
 function scrollToJson(){
   document.querySelector('.split-json').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
-function populateItemsTable(){} // stub — no separate items tab in split view
 
 // ── TOAST ─────────────────────────────────────────────────────────────────
 function toast(msg, type='info'){

@@ -47,16 +47,12 @@ else:
     ''')
     conn.commit(); conn.close()
 
-# ════════════════════════════════════════════════════════════════════════════
 #  PAGES
-# ════════════════════════════════════════════════════════════════════════════
 @app.route('/')
 def index():
     return render_template('index.html', uploads=list_uploads(), ocr_available=OCR_AVAILABLE)
 
-# ════════════════════════════════════════════════════════════════════════════
 #  FILE MANAGEMENT
-# ════════════════════════════════════════════════════════════════════════════
 @app.route('/upload', methods=['POST'])
 def upload_receipt():
     files = request.files.getlist('file')
@@ -84,12 +80,10 @@ def delete_receipt():
 def serve_upload(filename):
     return send_from_directory(UPLOAD_FOLDER, filename)
 
-# ════════════════════════════════════════════════════════════════════════════
-#  OCR  — single + batch
-# ════════════════════════════════════════════════════════════════════════════
+#  OCR
 @app.route('/scan', methods=['POST'])
 def scan_receipt():
-    """Single receipt scan."""
+    """Single receipt scan using the regex parser (fast path, default)."""
     data     = request.get_json() or {}
     filename = data.get('filename')
     lang     = data.get('lang', 'eng')
@@ -100,16 +94,14 @@ def scan_receipt():
 
     raw, structured = ocr.read_image(path, lang=lang)
     if structured is None: return jsonify({'error': raw}), 500
-    return jsonify({'success': True, 'raw': raw, 'structured': structured, 'lang': lang})
+    return jsonify({'success': True, 'raw': raw, 'structured': structured, 'lang': lang, 'parser': 'regex'})
 
 
 @app.route('/scan_batch', methods=['POST'])
 def scan_batch():
     """
-    Scan all selected filenames in one call.
+    Scan all selected filenames in one call using the regex parser.
     Returns a list of results: [{filename, raw, structured, lang, error?}]
-    Results are returned immediately so the user can review & edit each
-    one before saving to the DB.
     """
     data      = request.get_json() or {}
     filenames = data.get('filenames', [])
@@ -127,13 +119,109 @@ def scan_batch():
         if structured is None:
             results.append({'filename': fn, 'error': raw})
         else:
-            results.append({'filename': fn, 'raw': raw, 'structured': structured, 'lang': lang})
+            results.append({'filename': fn, 'raw': raw, 'structured': structured, 'lang': lang, 'parser': 'regex'})
     return jsonify({'success': True, 'results': results})
 
 
-# ════════════════════════════════════════════════════════════════════════════
-#  DATABASE  (English receipts)
-# ════════════════════════════════════════════════════════════════════════════
+@app.route('/scan_llm', methods=['POST'])
+def scan_receipt_llm():
+    """
+    Single receipt scan: Tesseract OCR (unchanged) + Qwen2-VL-2B-Instruct
+    parsing instead of regex. Falls back to regex automatically.
+    """
+    data     = request.get_json() or {}
+    filename = data.get('filename')
+    lang     = data.get('lang', 'eng')
+    if not filename: return jsonify({'error': 'No filename'}), 400
+    path = os.path.join(UPLOAD_FOLDER, filename)
+    if not os.path.exists(path): return jsonify({'error': 'File not found'}), 404
+    if not OCR_AVAILABLE:        return jsonify({'error': 'OCR engine unavailable'}), 500
+
+    raw, structured, used_llm = ocr.read_image_with_llm(path, lang=lang)
+    if structured is None:
+        return jsonify({'error': raw}), 500
+
+    return jsonify({
+        'success': True,
+        'raw': raw,
+        'structured': structured,
+        'lang': lang,
+        'parser': 'llm' if used_llm else 'regex_fallback'
+    })
+
+
+@app.route('/scan_batch_llm', methods=['POST'])
+def scan_batch_llm():
+    """Batch version of /scan_llm. Same fallback behaviour per-file."""
+    data      = request.get_json() or {}
+    filenames = data.get('filenames', [])
+    lang      = data.get('lang', 'eng')
+    if not filenames: return jsonify({'error': 'No filenames provided'}), 400
+    if not OCR_AVAILABLE: return jsonify({'error': 'OCR engine unavailable'}), 500
+
+    results = []
+    for fn in filenames:
+        path = os.path.join(UPLOAD_FOLDER, fn)
+        if not os.path.exists(path):
+            results.append({'filename': fn, 'error': 'File not found'})
+            continue
+        raw, structured, used_llm = ocr.read_image_with_llm(path, lang=lang)
+        if structured is None:
+            results.append({'filename': fn, 'error': raw})
+        else:
+            results.append({
+                'filename': fn, 'raw': raw, 'structured': structured, 'lang': lang,
+                'parser': 'llm' if used_llm else 'regex_fallback'
+            })
+    return jsonify({'success': True, 'results': results})
+
+
+@app.route('/reparse_llm', methods=['POST'])
+def reparse_llm():
+    """
+    Re-run ONLY the parsing step with Qwen2-VL-2B-Instruct on raw text the
+    user already has (e.g. text edited in the Raw OCR Text box). No OCR is
+    performed here -- this lets a user fix obvious OCR typos in the raw text
+    box and then ask the LLM to re-extract fields from the corrected text,
+    which is the main "easier editing" workflow requested.
+    """
+    data     = request.get_json() or {}
+    raw_text = data.get('raw', '')
+    lang     = data.get('lang', 'eng')
+    if not raw_text.strip(): return jsonify({'error': 'No raw text provided'}), 400
+    if not OCR_AVAILABLE:     return jsonify({'error': 'OCR engine unavailable'}), 500
+
+    structured, used_llm = ocr.reparse_text_with_llm(raw_text, lang=lang)
+    return jsonify({
+        'success': True,
+        'structured': structured,
+        'lang': lang,
+        'parser': 'llm' if used_llm else 'regex_fallback'
+    })
+
+
+@app.route('/reparse_regex', methods=['POST'])
+def reparse_regex():
+    """
+    Re-run ONLY the regex parser on raw text the user already has. Useful
+    as the 'undo'/compare counterpart to /reparse_llm.
+    """
+    data     = request.get_json() or {}
+    raw_text = data.get('raw', '')
+    lang     = data.get('lang', 'eng')
+    if not raw_text.strip(): return jsonify({'error': 'No raw text provided'}), 400
+    if not OCR_AVAILABLE:     return jsonify({'error': 'OCR engine unavailable'}), 500
+
+    if lang == 'tur':
+        structured = ocr.parse_turkish_receipt_data(raw_text)
+    else:
+        structured = ocr.parse_receipt_data(raw_text)
+
+    return jsonify({'success': True, 'structured': structured, 'lang': lang, 'parser': 'regex'})
+
+
+#  DATABASE  (English + Turkish) — unchanged
+
 @app.route('/save_to_db', methods=['POST'])
 def save_to_db_route():
     data       = request.get_json() or {}
@@ -234,18 +322,10 @@ def delete_record():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
-
-# ════════════════════════════════════════════════════════════════════════════
 #  EXPORT — save raw + json files separately, or download as zip
-# ════════════════════════════════════════════════════════════════════════════
+
 @app.route('/export_files', methods=['POST'])
 def export_files():
-    """
-    Given a list of scan results, create a ZIP containing:
-      - <filename>_raw.txt   for each receipt
-      - <filename>_data.json for each receipt
-    The user can download the zip without saving to DB.
-    """
     data    = request.get_json() or {}
     records = data.get('records', [])   # [{filename, raw, structured}]
     if not records: return jsonify({'error': 'No records to export'}), 400
