@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<title>{% block title %}Receipt Scanner{% endblock %}</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;700&family=DM+Serif+Display&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f0f17;--surface:#181824;--surface2:#20202f;--border:#2c2c40;--gold:#e0c97f;--gold-dim:#a8955a;
+--text:#ece8dc;--text-dim:#b0aa98;--text-muted:#7a7566;--red:#e06c6c;--green:#6cc08b;--blue:#6c9be0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:'DM Sans',system-ui,sans-serif;font-size:14px;min-height:100vh}
+a{color:var(--gold);text-decoration:none}
+.topbar{display:flex;align-items:center;gap:16px;padding:12px 24px;background:var(--surface);border-bottom:1px solid var(--border);flex-wrap:wrap}
+.brand{font-family:'DM Serif Display',serif;font-size:20px;color:var(--gold)}
+.spacer{flex:1}
+.userbox{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--text-dim)}
+.content{max-width:1100px;margin:0 auto;padding:28px 24px}
+.page-title{font-family:'DM Serif Display',serif;font-size:28px;margin:0 0 18px;font-weight:400}
+.btn{display:inline-block;border:1px solid var(--gold);background:var(--gold);color:#17140a;padding:9px 16px;border-radius:6px;font:500 13px 'DM Sans',sans-serif;cursor:pointer}
+.btn:hover{filter:brightness(1.08)}
+.btn-secondary{background:transparent;color:var(--gold)}
+.btn-danger{background:transparent;border-color:var(--red);color:var(--red)}
+.btn-sm{padding:5px 10px;font-size:12px}
+.btn-block{width:100%}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:18px}
+.card-title{font-family:'DM Mono',monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--gold-dim);margin-bottom:12px}
+.form-group{margin-bottom:14px}
+.form-group label{display:block;font:500 11px 'DM Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--text-dim);margin-bottom:6px}
+input[type=text],input[type=email],input[type=password],input[type=search],input[type=number],select,textarea{width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:9px 11px;border-radius:6px;font:13px 'DM Sans',sans-serif}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--gold)}
+.flash-wrap{max-width:1100px;margin:14px auto 0;padding:0 24px}
+.flash{padding:10px 14px;border-radius:6px;margin-bottom:8px;border:1px solid}
+.flash.error{border-color:var(--red);color:var(--red);background:#2a1717}
+.flash.success{border-color:var(--green);color:var(--green);background:#14261c}
+.data-table{width:100%;border-collapse:collapse}
+.data-table th{text-align:left;font:500 10px 'DM Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--text-muted);padding:8px;border-bottom:1px solid var(--border)}
+.data-table td{padding:8px;border-bottom:1px solid var(--border);vertical-align:top}
+.col-id{font-family:'DM Mono',monospace;color:var(--text-dim)}
+.badge{display:inline-block;padding:2px 8px;border-radius:99px;font:500 10px 'DM Mono',monospace;letter-spacing:.05em}
+.badge-admin{background:#3a2f12;color:var(--gold)}
+.badge-user{background:#1d2a3d;color:var(--blue)}
+.badge-banned{background:#3a1717;color:var(--red)}
+.badge-active{background:#14261c;color:var(--green)}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:20px}
+.stat-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px}
+.stat-value{font:400 28px 'DM Serif Display',serif;color:var(--gold)}
+.stat-label{font:500 10px 'DM Mono',monospace;letter-spacing:.1em;color:var(--text-muted)}
+.search-bar{display:flex;gap:8px;margin-bottom:16px}
+.pagination{display:flex;gap:10px;align-items:center;margin-top:14px;font-size:12px;color:var(--text-dim)}
+.inline{display:inline}
+.auth-wrap{max-width:420px;margin:60px auto;padding:0 20px}
+</style>
+{% block head %}{% endblock %}
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="/">🧾 Receipt Scanner</a>
+  {% if current_user.is_authenticated %}
+    <a href="/">Scanner</a>
+    {% if current_user.is_admin %}<a href="/admin/">Admin Panel</a>{% endif %}
+    <span class="spacer"></span>
+    <div class="userbox">
+      <span>{{ current_user.display_name }}</span>
+      <span class="badge {{ 'badge-admin' if current_user.is_admin else 'badge-user' }}">{{ current_user.role|upper }}</span>
+      <form class="inline" method="post" action="/auth/logout">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-secondary btn-sm" type="submit">Log out</button>
+      </form>
+    </div>
+  {% endif %}
+</div>
+<div class="flash-wrap">
+  {% with msgs = get_flashed_messages(with_categories=true) %}
+    {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
+  {% endwith %}
+</div>
+{% block content %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Activity — Admin{% endblock %}
+{% block content %}
+<div class="content">
+  <h1 class="page-title">🛡 Admin Panel</h1>
+  {% set active = 'activity' %}
+  {% include "admin/_nav.html" %}
+  <div class="card" style="overflow-x:auto">
+    <div class="card-title">Activity log — {{ total }} events</div>
+    <table class="data-table">
+      <thead><tr><th>When</th><th>User</th><th>Action</th><th>Detail</th><th>IP</th></tr></thead>
+      <tbody>
+      {% for a in rows %}
+        <tr>
+          <td style="white-space:nowrap;font-size:11px">{{ a.created_at }}</td>
+          <td>{{ a.display_name or '—' }}<div style="font-size:10px;color:var(--text-muted)">{{ a.email or '' }}</div></td>
+          <td><span class="badge badge-user">{{ a.action }}</span></td>
+          <td style="font-size:11px;color:var(--text-dim)">{{ a.detail or '' }}</td>
+          <td class="col-id" style="font-size:11px">{{ a.ip_address or '' }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5" style="text-align:center;color:var(--text-muted)">No activity yet</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="pagination">
+      {% if page > 1 %}<a class="btn btn-secondary btn-sm" href="/admin/activity?page={{ page-1 }}">← Prev</a>{% endif %}
+      <span>Page {{ page }} / {{ pages }}</span>
+      {% if page < pages %}<a class="btn btn-secondary btn-sm" href="/admin/activity?page={{ page+1 }}">Next →</a>{% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

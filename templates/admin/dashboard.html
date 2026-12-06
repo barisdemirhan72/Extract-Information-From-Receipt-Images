@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard — Receipt Scanner{% endblock %}
+{% block content %}
+<div class="content">
+  <h1 class="page-title">🛡 Admin Panel</h1>
+  {% set active = 'dashboard' %}
+  {% include "admin/_nav.html" %}
+
+  <div class="stat-grid">
+    <div class="stat-card"><div class="stat-value">{{ stats.total_users }}</div><div class="stat-label">TOTAL USERS</div></div>
+    <div class="stat-card"><div class="stat-value">{{ stats.active_users }}</div><div class="stat-label">ACTIVE</div></div>
+    <div class="stat-card"><div class="stat-value">{{ stats.banned_users }}</div><div class="stat-label">BANNED</div></div>
+    <div class="stat-card"><div class="stat-value">{{ stats.admin_users }}</div><div class="stat-label">ADMINS</div></div>
+    <div class="stat-card"><div class="stat-value">{{ stats.total_receipts }}</div><div class="stat-label">TOTAL RECEIPTS</div></div>
+    <div class="stat-card"><div class="stat-value">{{ stats.total_eng }}</div><div class="stat-label">ENGLISH</div></div>
+    <div class="stat-card"><div class="stat-value">{{ stats.total_tr }}</div><div class="stat-label">TURKISH</div></div>
+    <div class="stat-card"><div class="stat-value">{{ stats.recent_logins }}</div><div class="stat-label">LOGINS (24H)</div></div>
+    <div class="stat-card"><div class="stat-value">{{ stats.recent_scans }}</div><div class="stat-label">SCANS (24H)</div></div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 2fr;gap:16px;">
+    <div class="card">
+      <div class="card-title">Top users</div>
+      <table class="data-table">
+        <thead><tr><th>User</th><th>Receipts</th></tr></thead>
+        <tbody>
+          {% for u in top_users %}
+          <tr>
+            <td>{{ u.display_name }}<div style="font-size:10px;color:var(--text-muted);">{{ u.email }}</div></td>
+            <td class="col-id">{{ u.receipt_count }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="2" style="color:var(--text-muted);text-align:center;">No users yet</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Recent activity</div>
+      <table class="data-table">
+        <thead><tr><th>When</th><th>User</th><th>Action</th><th>Detail</th></tr></thead>
+        <tbody>
+          {% for a in recent_activity %}
+          <tr>
+            <td style="white-space:nowrap;font-size:10px;">{{ a.created_at }}</td>
+            <td>{{ a.display_name or '—' }}</td>
+            <td><span class="badge badge-user">{{ a.action }}</span></td>
+            <td style="font-size:11px;color:var(--text-dim);">{{ a.detail or '' }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" style="color:var(--text-muted);text-align:center;">No activity yet</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div style="margin-top:12px;"><a href="/admin/activity" class="btn btn-secondary btn-sm">View full log →</a></div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,1335 +1,236 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>Receipt Scanner & Store</title>
-<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+{% extends "base.html" %}
+{% block title %}Scanner — Receipt Scanner{% endblock %}
+{% block head %}
 <style>
-:root{
-  --bg:#0f0e0c;--surface:#1a1916;--surface2:#222018;--border:#333128;
-  --accent:#c9a84c;--accent2:#e8c97a;--accent-dim:rgba(201,168,76,0.12);
-  --text:#e8e4d9;--text-dim:#9a9585;--text-muted:#5a5650;
-  --danger:#c0504a;--success:#4a9c6d;--info:#4a7fc0;--ai:#9a6fd6;
-  --radius:6px;
-  --font-d:'DM Serif Display',serif;
-  --font-m:'DM Mono',monospace;
-  --font-b:'DM Sans',sans-serif;
-}
-*{box-sizing:border-box;margin:0;padding:0;}
-body{background:var(--bg);color:var(--text);font-family:var(--font-b);font-size:14px;min-height:100vh;}
-
-/* HEADER */
-header{background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px;height:54px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;}
-header h1{font-family:var(--font-d);font-size:20px;color:var(--accent2);}
-.header-right{display:flex;align-items:center;gap:10px;}
-.lang-badge{background:var(--accent-dim);border:1px solid var(--accent);color:var(--accent2);padding:3px 12px;border-radius:20px;font-size:11px;font-family:var(--font-m);font-weight:500;}
-.ocr-status{font-size:10px;padding:3px 8px;border-radius:3px;font-family:var(--font-m);}
-.ocr-status.ok{background:rgba(74,156,109,.2);color:#6ec99a;border:1px solid rgba(74,156,109,.4);}
-.ocr-status.err{background:rgba(192,80,74,.2);color:#e87a74;border:1px solid rgba(192,80,74,.4);}
-
-/* LAYOUT */
-.main-layout{display:grid;grid-template-columns:300px 1fr 190px;height:calc(100vh - 54px);overflow:hidden;}
-.panel{border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;}
-.panel:last-child{border-right:none;}
-.panel-header{padding:14px 16px 11px;border-bottom:1px solid var(--border);background:var(--surface2);flex-shrink:0;}
-.panel-title{font-family:var(--font-d);font-size:17px;font-weight:700;color:var(--accent2);text-shadow:0 1px 8px rgba(201,168,76,.18);}
-.panel-subtitle{font-size:10px;color:var(--text-muted);margin-top:2px;font-family:var(--font-m);}
-
-/* BUTTONS */
-.btn{display:inline-flex;align-items:center;gap:5px;padding:6px 12px;border-radius:var(--radius);font-family:var(--font-b);font-size:12px;font-weight:500;cursor:pointer;border:1px solid transparent;transition:all .15s;white-space:nowrap;}
-.btn:disabled{opacity:.4;cursor:not-allowed;}
-.btn-primary{background:var(--accent);color:#1a1916;border-color:var(--accent);}
-.btn-primary:hover:not(:disabled){background:var(--accent2);}
-.btn-secondary{background:transparent;color:var(--text);border-color:var(--border);}
-.btn-secondary:hover:not(:disabled){border-color:var(--accent);color:var(--accent);}
-.btn-danger{background:transparent;color:var(--danger);border-color:rgba(192,80,74,.4);}
-.btn-danger:hover:not(:disabled){background:rgba(192,80,74,.15);}
-.btn-success{background:transparent;color:var(--success);border-color:rgba(74,156,109,.4);}
-.btn-success:hover:not(:disabled){background:rgba(74,156,109,.15);}
-.btn-info{background:transparent;color:var(--info);border-color:rgba(74,127,192,.4);}
-.btn-info:hover:not(:disabled){background:rgba(74,127,192,.15);}
-.btn-warn{background:transparent;color:#c9924c;border-color:rgba(201,146,76,.4);}
-.btn-warn:hover:not(:disabled){background:rgba(201,146,76,.15);}
-.btn-ai{background:transparent;color:var(--ai);border-color:rgba(154,111,214,.45);}
-.btn-ai:hover:not(:disabled){background:rgba(154,111,214,.15);}
-.btn-ai.active{background:rgba(154,111,214,.18);box-shadow:inset 0 0 0 1px var(--ai);}
-.btn-sm{padding:3px 9px;font-size:11px;}
-.btn-block{width:100%;justify-content:center;}
-
-/* LEFT PANEL */
-.action-bar{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:10px 12px;border-bottom:1px solid var(--border);background:var(--surface);flex-shrink:0;}
-.panel-body{flex:1;overflow-y:auto;padding:12px;}
-.panel-body::-webkit-scrollbar{width:3px;}
-.panel-body::-webkit-scrollbar-thumb{background:var(--border);}
-
-/* Drop zone */
-#drop-zone{border:2px dashed var(--border);border-radius:var(--radius);padding:16px;text-align:center;cursor:pointer;transition:all .2s;margin-bottom:10px;color:var(--text-muted);font-size:11px;}
-#drop-zone:hover,#drop-zone.drag-over{border-color:var(--accent);background:var(--accent-dim);color:var(--accent);}
-#drop-zone .di{font-size:22px;margin-bottom:4px;opacity:.5;}
-#file-input{display:none;}
-
-/* Receipt list */
-.receipt-list{display:flex;flex-direction:column;gap:5px;}
-.receipt-item{background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);padding:8px 10px;display:flex;align-items:center;gap:8px;cursor:pointer;transition:all .15s;position:relative;}
-.receipt-item:hover{border-color:var(--accent);}
-.receipt-item.active{border-color:var(--accent);background:var(--accent-dim);}
-.receipt-item.queued{border-color:var(--info);background:rgba(74,127,192,.08);}
-.receipt-item.scanned{border-color:var(--success);background:rgba(74,156,109,.08);}
-.receipt-item.error{border-color:var(--danger);background:rgba(192,80,74,.08);}
-.receipt-thumb{width:40px;height:40px;object-fit:cover;border-radius:3px;flex-shrink:0;background:var(--border);}
-.receipt-info{flex:1;overflow:hidden;}
-.receipt-name{font-size:11px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.receipt-meta{font-size:9px;color:var(--text-muted);font-family:var(--font-m);margin-top:1px;}
-.receipt-check{width:16px;height:16px;accent-color:var(--accent);flex-shrink:0;cursor:pointer;}
-.status-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;}
-.status-dot.idle{background:var(--border);}
-.status-dot.queued{background:var(--info);}
-.status-dot.scanning{background:var(--accent);animation:pulse .8s infinite;}
-.status-dot.done{background:var(--success);}
-.status-dot.error{background:var(--danger);}
-@keyframes pulse{0%,100%{opacity:1;}50%{opacity:.3;}}
-
-.stats-bar{padding:7px 12px;border-top:1px solid var(--border);background:var(--surface2);font-size:10px;color:var(--text-muted);font-family:var(--font-m);}
-.empty-state{text-align:center;padding:30px 16px;color:var(--text-muted);}
-.empty-state .icon{font-size:32px;margin-bottom:8px;opacity:.3;}
-.empty-state p{font-size:11px;line-height:1.6;}
-
-/* MIDDLE PANEL */
-#mid-panel{display:flex;flex-direction:column;overflow:hidden;}
-.mid-top{display:grid;grid-template-columns:1fr 1fr;flex:1;overflow:hidden;border-bottom:1px solid var(--border);}
-.image-viewer{border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;background:#0a0908;}
-.image-area{flex:1;display:flex;align-items:center;justify-content:center;padding:12px;overflow:hidden;position:relative;}
-#preview-img{max-width:100%;max-height:100%;object-fit:contain;border-radius:3px;display:none;}
-.no-image{text-align:center;color:var(--text-muted);}
-.no-image span{font-size:44px;opacity:.15;display:block;margin-bottom:8px;}
-.no-image p{font-size:11px;}
-.loading-overlay{position:absolute;inset:0;background:rgba(15,14,12,.75);display:none;align-items:center;justify-content:center;flex-direction:column;gap:8px;z-index:10;}
-.loading-overlay.show{display:flex;}
-.loading-text{font-size:11px;font-family:var(--font-m);color:var(--accent);text-align:center;padding:0 16px;}
-
-/* Batch nav */
-.batch-nav{padding:6px 12px;border-bottom:1px solid var(--border);background:var(--surface2);display:flex;align-items:center;gap:8px;font-size:11px;font-family:var(--font-m);flex-shrink:0;}
-.batch-nav .bn-label{color:var(--accent);font-weight:500;flex:1;}
-
-/* Data viewer / split */
-.data-viewer{display:flex;flex-direction:column;overflow:hidden;}
-.split-view{flex:1;display:flex;flex-direction:column;overflow:hidden;}
-.split-raw{display:flex;flex-direction:column;flex:1 1 42%;min-height:0;border-bottom:2px solid var(--accent);}
-.split-json{display:flex;flex-direction:column;flex:1 1 58%;min-height:0;overflow:hidden;}
-.split-label{padding:4px 12px;font-size:10px;font-family:var(--font-m);font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);background:var(--surface2);border-bottom:1px solid var(--border);flex-shrink:0;display:flex;align-items:center;gap:5px;justify-content:space-between;}
-.split-label::before{content:'';display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--accent);opacity:.7;}
-.split-label-left{display:flex;align-items:center;gap:5px;}
-#raw-text-area{flex:1;width:100%;background:#0a0908;color:#c8e6c9;font-family:var(--font-m);font-size:11px;border:none;padding:10px 12px;resize:none;line-height:1.7;outline:none;}
-#raw-text-area::placeholder{color:var(--text-muted);}
-.split-json-body{flex:1;overflow-y:auto;padding:10px 12px;}
-.split-json-body::-webkit-scrollbar{width:3px;}
-.split-json-body::-webkit-scrollbar-thumb{background:var(--border);}
-
-/* AI re-parse toolbar inside raw text label */
-.ai-mini-btn{
-  font-family:var(--font-m);font-size:9px;letter-spacing:.08em;text-transform:uppercase;
-  padding:2px 8px;border-radius:10px;border:1px solid rgba(154,111,214,.45);
-  background:rgba(154,111,214,.08);color:var(--ai);cursor:pointer;transition:all .15s;
-  display:inline-flex;align-items:center;gap:4px;
-}
-.ai-mini-btn:hover{background:rgba(154,111,214,.2);}
-.ai-mini-btn:disabled{opacity:.4;cursor:not-allowed;}
-
-/* JSON fields */
-.json-field{margin-bottom:9px;position:relative;}
-.json-field label{display:flex;align-items:center;justify-content:space-between;font-size:9px;color:var(--accent);font-family:var(--font-m);text-transform:uppercase;letter-spacing:.1em;margin-bottom:3px;}
-.json-field input,.json-field textarea{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:6px 9px;font-family:var(--font-m);font-size:11px;transition:border-color .15s,box-shadow .15s;}
-.json-field input:focus,.json-field textarea:focus{outline:none;border-color:var(--accent);}
-.json-field textarea{resize:vertical;min-height:110px;}
-.num-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
-
-/* field-level change highlight (eased after AI re-parse) */
-.json-field input.ai-updated,.json-field textarea.ai-updated{
-  border-color:var(--ai);
-  box-shadow:0 0 0 2px rgba(154,111,214,.18);
-  animation:aiflash 1.6s ease-out;
-}
-@keyframes aiflash{
-  0%{background:rgba(154,111,214,.25);}
-  100%{background:var(--bg);}
-}
-.field-tag{
-  font-size:8px;padding:1px 5px;border-radius:8px;font-family:var(--font-m);
-  letter-spacing:.06em;text-transform:none;
-}
-.field-tag.ai{background:rgba(154,111,214,.18);color:var(--ai);border:1px solid rgba(154,111,214,.4);}
-.field-tag.regex{background:rgba(74,127,192,.15);color:#7aaee8;border:1px solid rgba(74,127,192,.35);}
-
-/* Turkish fields */
-.lang-section{display:none;}
-.lang-section.show{display:block;}
-
-/* Mid actions */
-.mid-actions{padding:8px 12px;background:var(--surface2);border-top:1px solid var(--border);display:flex;gap:6px;flex-wrap:wrap;align-items:center;flex-shrink:0;}
-#scan-result-label{font-size:10px;color:var(--text-muted);font-family:var(--font-m);}
-#parser-badge{font-size:9px;font-family:var(--font-m);padding:2px 8px;border-radius:10px;letter-spacing:.06em;}
-#parser-badge.llm{background:rgba(154,111,214,.18);color:var(--ai);border:1px solid rgba(154,111,214,.4);}
-#parser-badge.regex{background:rgba(74,127,192,.15);color:#7aaee8;border:1px solid rgba(74,127,192,.35);}
-#parser-badge.fallback{background:rgba(201,146,76,.15);color:#c9924c;border:1px solid rgba(201,146,76,.35);}
-
-/* RIGHT PANEL */
-.right-actions{display:flex;flex-direction:column;gap:7px;padding:12px;}
-.right-divider{height:1px;background:var(--border);margin:4px 0;}
-.right-label{font-size:9px;color:var(--text-muted);font-family:var(--font-m);text-transform:uppercase;letter-spacing:.12em;}
-
-/* SPINNER */
-.spinner{width:13px;height:13px;border:2px solid rgba(201,168,76,.3);border-top-color:var(--accent);border-radius:50%;animation:spin .6s linear infinite;display:inline-block;}
-.spinner.ai{border-color:rgba(154,111,214,.3);border-top-color:var(--ai);}
-@keyframes spin{to{transform:rotate(360deg);}}
-
-/* MODALS */
-.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:200;display:none;align-items:flex-start;justify-content:center;padding:20px;overflow-y:auto;}
-.modal-overlay.open{display:flex;}
-.modal{background:var(--surface);border:1px solid var(--border);border-radius:8px;width:100%;max-width:1150px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.6);}
-.modal-header{padding:14px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:var(--surface2);}
-.modal-title{font-family:var(--font-d);font-size:17px;color:var(--accent2);}
-.modal-actions{display:flex;gap:7px;align-items:center;}
-.modal-body{padding:18px;overflow-x:auto;}
-.modal-close{background:none;border:none;color:var(--text-muted);font-size:18px;cursor:pointer;padding:2px 5px;border-radius:3px;}
-.modal-close:hover{color:var(--text);}
-
-/* DB Table */
-.db-tabs{display:flex;border-bottom:1px solid var(--border);margin-bottom:14px;}
-.db-tab{padding:7px 16px;font-size:11px;font-family:var(--font-m);color:var(--text-muted);cursor:pointer;border-bottom:2px solid transparent;}
-.db-tab:hover{color:var(--text);}
-.db-tab.active{color:var(--accent);border-bottom-color:var(--accent);}
-
-.db-table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px;}
-.db-table thead tr{background:#111010;}
-.db-table th{padding:9px 12px;text-align:left;font-family:var(--font-m);font-size:10px;font-weight:700;color:var(--accent2);text-transform:uppercase;letter-spacing:.1em;border:2px solid var(--border);white-space:nowrap;background:#111010;}
-.db-table td{padding:8px 12px;border:1.5px solid var(--border);color:var(--text);font-family:var(--font-m);font-size:11px;vertical-align:top;}
-.db-table tbody tr:nth-child(odd) td{background:rgba(255,255,255,.015);}
-.db-table tbody tr:nth-child(even) td{background:rgba(255,255,255,.04);}
-.db-table tbody tr:hover td{background:var(--accent-dim);}
-.col-id{font-weight:700;color:var(--accent);}
-.col-money{text-align:right;}
-.item-pill{display:inline-block;background:rgba(201,168,76,.1);border:1px solid rgba(201,168,76,.25);border-radius:3px;padding:1px 6px;font-size:9px;margin:1px 2px;color:var(--accent2);}
-
-/* Lang modal */
-.lang-modal{max-width:460px;}
-.lang-option{background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;margin-bottom:8px;cursor:pointer;transition:all .15s;display:flex;justify-content:space-between;align-items:flex-start;}
-.lang-option:hover{border-color:var(--accent);}
-.lang-option.selected{border-color:var(--accent);background:var(--accent-dim);}
-.lang-option .lang-name{font-weight:600;color:var(--text);font-size:13px;}
-.lang-option .lang-desc{font-size:10px;color:var(--text-muted);margin-top:3px;}
-.lang-option .lang-steps{font-size:9px;color:var(--text-muted);margin-top:5px;font-family:var(--font-m);}
-.lang-badge-sm{font-family:var(--font-m);font-size:10px;color:var(--accent);background:rgba(201,168,76,.1);border:1px solid rgba(201,168,76,.3);padding:2px 7px;border-radius:3px;white-space:nowrap;margin-top:2px;}
-
-/* AI mode modal */
-.ai-modal{max-width:520px;}
-.ai-option{background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:8px;cursor:pointer;transition:all .15s;}
-.ai-option:hover{border-color:var(--ai);}
-.ai-option.selected{border-color:var(--ai);background:rgba(154,111,214,.08);}
-.ai-option .ai-name{font-weight:600;font-size:13px;display:flex;align-items:center;gap:8px;}
-.ai-option .ai-desc{font-size:11px;color:var(--text-muted);margin-top:5px;line-height:1.6;}
-.ai-pill{font-family:var(--font-m);font-size:9px;padding:2px 7px;border-radius:3px;}
-.ai-pill.fast{background:rgba(74,127,192,.15);color:#7aaee8;border:1px solid rgba(74,127,192,.35);}
-.ai-pill.smart{background:rgba(154,111,214,.18);color:var(--ai);border:1px solid rgba(154,111,214,.4);}
-
-/* Batch review modal */
-.batch-modal{max-width:640px;}
-.batch-item-card{background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:10px;overflow:hidden;}
-.batch-item-header{padding:9px 12px;background:var(--bg);display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);}
-.batch-item-name{font-family:var(--font-m);font-size:11px;color:var(--accent);}
-.batch-item-body{padding:10px 12px;}
-.batch-field{margin-bottom:7px;}
-.batch-field label{display:block;font-size:9px;color:var(--accent);font-family:var(--font-m);text-transform:uppercase;letter-spacing:.1em;margin-bottom:2px;}
-.batch-field input,.batch-field textarea{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:5px 8px;font-family:var(--font-m);font-size:11px;}
-.batch-field input:focus,.batch-field textarea:focus{outline:none;border-color:var(--accent);}
-.batch-field textarea{resize:vertical;min-height:70px;}
-.batch-num-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;}
-.batch-status-badge{font-size:9px;padding:2px 7px;border-radius:3px;font-family:var(--font-m);}
-.batch-status-badge.ok{background:rgba(74,156,109,.2);color:#6ec99a;border:1px solid rgba(74,156,109,.4);}
-.batch-status-badge.err{background:rgba(192,80,74,.2);color:#e87a74;border:1px solid rgba(192,80,74,.4);}
-.batch-status-badge.llm{background:rgba(154,111,214,.18);color:var(--ai);border:1px solid rgba(154,111,214,.4);}
-
-/* Doc modal */
-.doc-section{margin-bottom:18px;}
-.doc-section h3{font-family:var(--font-d);font-size:15px;color:var(--accent2);margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid var(--border);}
-.doc-section p{font-size:12px;color:var(--text-dim);line-height:1.7;margin-bottom:6px;}
-.doc-section code{font-family:var(--font-m);background:var(--surface2);border:1px solid var(--border);padding:1px 5px;border-radius:3px;font-size:11px;color:var(--accent);}
-.doc-section ul{padding-left:16px;}
-.doc-section li{font-size:12px;color:var(--text-dim);line-height:1.8;}
-
-/* Toast */
-#toast-container{position:fixed;bottom:18px;right:18px;z-index:9999;display:flex;flex-direction:column;gap:6px;}
-.toast{background:var(--surface);border:1px solid var(--border);color:var(--text);padding:9px 14px;border-radius:var(--radius);font-size:12px;max-width:320px;box-shadow:0 4px 20px rgba(0,0,0,.5);animation:slideIn .2s ease;}
-.toast.success{border-color:rgba(74,156,109,.6);color:#6ec99a;}
-.toast.error{border-color:rgba(192,80,74,.6);color:#e87a74;}
-.toast.info{border-color:rgba(74,127,192,.6);color:#7aaee8;}
-.toast.ai{border-color:rgba(154,111,214,.6);color:var(--ai);}
-@keyframes slideIn{from{transform:translateX(20px);opacity:0;}to{transform:translateX(0);opacity:1;}}
-
-/* Progress bar for batch */
-.batch-progress{height:3px;background:var(--border);border-radius:2px;margin:8px 0;overflow:hidden;}
-.batch-progress-fill{height:100%;background:var(--accent);border-radius:2px;transition:width .3s;}
+.layout{display:grid;grid-template-columns:280px 1fr 1fr;gap:16px;padding:20px 24px;align-items:start}
+@media(max-width:1100px){.layout{grid-template-columns:1fr}}
+.drop{border:2px dashed var(--border);border-radius:10px;padding:22px;text-align:center;color:var(--text-dim);cursor:pointer}
+.drop.over{border-color:var(--gold);color:var(--gold)}
+.flist{max-height:420px;overflow:auto;margin-top:12px}
+.fitem{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;cursor:pointer;font-size:12px;word-break:break-all}
+.fitem:hover,.fitem.sel{background:var(--surface2)}
+.fitem .x{margin-left:auto;color:var(--red);cursor:pointer;padding:0 6px}
+.preview img{max-width:100%;border-radius:8px;border:1px solid var(--border)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;align-items:center}
+.row select{width:auto}
+textarea.raw{height:200px;font-family:'DM Mono',monospace;font-size:12px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.items-t input{padding:5px 7px;font-size:12px}
+.pill{font:500 10px 'DM Mono',monospace;padding:2px 8px;border-radius:99px;background:var(--surface2);color:var(--gold)}
+.modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
+.modal.open{display:flex}
+.modal .box{background:var(--surface);border:1px solid var(--border);border-radius:12px;max-width:960px;width:100%;max-height:88vh;overflow:auto;padding:20px}
+#toast{position:fixed;bottom:22px;right:22px;background:var(--surface2);border:1px solid var(--gold);padding:10px 16px;border-radius:8px;display:none;z-index:99;max-width:340px}
 </style>
-</head>
-<body>
-
-<header>
-  <h1>📄 Receipt Scanner &amp; Store</h1>
-  <div class="header-right">
-    <span class="ocr-status {{ 'ok' if ocr_available else 'err' }}">OCR {{ 'READY' if ocr_available else 'UNAVAILABLE' }}</span>
-    <span class="lang-badge" id="current-lang-badge">🇬🇧 ENG — ocr_eng</span>
-  </div>
-</header>
-
-<div class="main-layout">
-
-<!-- ══════════════════ LEFT PANEL ══════════════════ -->
-<div class="panel" id="left-panel">
-  <div class="panel-header">
-    <div class="panel-title">Uploaded Receipts</div>
-    <div class="panel-subtitle" id="upload-count">{{ uploads|length }} file(s) in queue</div>
-  </div>
-
-  <div style="padding:10px 12px 0;flex-shrink:0;">
-    <div id="drop-zone" onclick="document.getElementById('file-input').click()">
-      <div class="di">📤</div>
-      <div>Drop images here or click to upload</div>
-      <div style="font-size:9px;margin-top:3px;color:var(--text-muted);">PNG · JPG · JPEG — multiple files supported</div>
+{% endblock %}
+{% block content %}
+<div class="layout">
+  <!-- LEFT: files -->
+  <div class="card">
+    <div class="card-title">Your receipts</div>
+    <div class="drop" id="drop">Drop PNG / JPG here<br>or click to browse
+      <input type="file" id="fileInput" accept=".png,.jpg,.jpeg" multiple hidden></div>
+    <div class="row">
+      <label style="font-size:12px"><input type="checkbox" id="selAll"> Select all</label>
+      <span class="pill" id="cnt">0</span>
     </div>
-    <input type="file" id="file-input" accept="image/*" multiple onchange="uploadFiles(this.files)"/>
-  </div>
-
-  <div class="action-bar">
-    <button class="btn btn-primary btn-sm" onclick="scanSelected()">🔍 Scan (Regex)</button>
-    <button class="btn btn-ai btn-sm" id="btn-scan-ai" onclick="scanSelectedAI()">✨ Scan (AI)</button>
-    <button class="btn btn-warn btn-sm" onclick="scanAllSelected()">⚡ Scan All Selected</button>
-    <button class="btn btn-danger btn-sm" onclick="deleteSelected()">🗑 Delete</button>
-  </div>
-
-  <div class="panel-body" id="receipt-list-body">
-    {% if uploads %}
-    <div class="receipt-list" id="receipt-list">
-      {% for f in uploads %}
-      <div class="receipt-item" data-filename="{{ f }}" onclick="selectReceipt(this,'{{ f }}')">
-        <input type="checkbox" class="receipt-check" onclick="toggleCheck(event,this,'{{ f }}')" title="Select for batch"/>
-        <img src="/uploads/{{ f }}" class="receipt-thumb" alt="{{ f }}"/>
-        <div class="receipt-info">
-          <div class="receipt-name">{{ f }}</div>
-          <div class="receipt-meta" id="meta-{{ f }}">idle</div>
-        </div>
-        <div class="status-dot idle" id="dot-{{ f }}"></div>
-      </div>
-      {% endfor %}
+    <div class="flist" id="flist"></div>
+    <div class="row">
+      <select id="lang"><option value="eng">English</option><option value="tur">Türkçe</option></select>
     </div>
-    {% else %}
-    <div class="empty-state" id="empty-msg">
-      <div class="icon">🧾</div>
-      <p>No receipts uploaded yet.<br/>Drop images above to start.</p>
+    <button class="btn btn-block btn-secondary btn-sm" onclick="scanBatch(false)">Batch scan (regex)</button>
+    <div style="height:6px"></div>
+    <button class="btn btn-block btn-sm" onclick="scanBatch(true)" {% if not llm_enabled %}title="GROQ_API_KEY not set — falls back to regex"{% endif %}>Batch scan (AI)</button>
+  </div>
+
+  <!-- MIDDLE: preview + raw -->
+  <div class="card">
+    <div class="card-title">Preview &amp; raw OCR text</div>
+    <div class="preview" id="preview" style="color:var(--text-muted)">Select a receipt…</div>
+    <div class="row">
+      <button class="btn btn-secondary btn-sm" onclick="scanOne(false)">Scan (regex)</button>
+      <button class="btn btn-sm" onclick="scanOne(true)">Scan with AI</button>
+      <span class="pill" id="parser">—</span>
     </div>
-    {% endif %}
-  </div>
-
-  <div class="stats-bar">
-    Total: <strong id="total-count">{{ uploads|length }}</strong> &nbsp;|&nbsp;
-    Selected: <strong id="selected-count">0</strong> &nbsp;|&nbsp;
-    Scanned: <strong id="scanned-count">0</strong>
-  </div>
-</div>
-
-<!-- ══════════════════ MIDDLE PANEL ══════════════════ -->
-<div class="panel" id="mid-panel" style="border-right:1px solid var(--border);">
-
-  <div class="mid-top">
-
-    <!-- Image viewer -->
-    <div class="image-viewer">
-      <div class="panel-header">
-        <div class="panel-title">Receipt Preview</div>
-        <div class="panel-subtitle" id="preview-filename">No receipt selected</div>
-      </div>
-      <div class="image-area">
-        <div class="no-image" id="no-image-msg">
-          <span>🖼</span><p>Select a receipt from the list</p>
-        </div>
-        <img id="preview-img" src="" alt="Receipt preview"/>
-        <div class="loading-overlay" id="scan-loading">
-          <div class="spinner" id="scan-spinner"></div>
-          <div class="loading-text" id="scan-loading-text">Scanning…</div>
-        </div>
-      </div>
+    <textarea class="raw" id="raw" placeholder="Raw OCR text appears here. Fix typos, then re-parse."></textarea>
+    <div class="row">
+      <button class="btn btn-secondary btn-sm" onclick="reparse('regex')">Re-parse (regex)</button>
+      <button class="btn btn-sm" onclick="reparse('llm')">Re-parse with AI</button>
     </div>
-
-    <!-- Data viewer — split view -->
-    <div class="data-viewer">
-      <div class="panel-header">
-        <div class="panel-title">Extracted Information</div>
-        <div class="panel-subtitle" id="data-subtitle">Scan a receipt to see results</div>
-      </div>
-
-      <!-- Batch navigator (hidden until batch scan) -->
-      <div class="batch-nav" id="batch-nav" style="display:none;">
-        <span class="bn-label" id="bn-label">Batch results</span>
-        <button class="btn btn-sm btn-secondary" onclick="batchNav(-1)">‹ Prev</button>
-        <button class="btn btn-sm btn-secondary" onclick="batchNav(1)">Next ›</button>
-        <button class="btn btn-sm btn-success"   onclick="openBatchReviewModal()">📋 Review All &amp; Save</button>
-        <button class="btn btn-sm btn-info"       onclick="exportBatchFiles()">💾 Save Files (ZIP)</button>
-      </div>
-
-      <div class="split-view">
-        <!-- RAW -->
-        <div class="split-raw">
-          <div class="split-label">
-            <span class="split-label-left">Raw OCR Text</span>
-            <span style="display:flex;gap:6px;align-items:center;">
-              <button class="ai-mini-btn" id="btn-reparse-ai" onclick="reparseWithAI()" title="Send the (possibly edited) raw text above to the Groq AI parser and re-fill the fields below">
-                ✨ Re-parse with AI
-              </button>
-              <button class="ai-mini-btn" id="btn-reparse-regex" onclick="reparseWithRegex()" title="Re-run the fast regex parser on the (possibly edited) raw text above" style="border-color:var(--border);color:var(--text-dim);background:transparent;">
-                ↺ Re-parse (Regex)
-              </button>
-            </span>
-          </div>
-          <textarea id="raw-text-area" placeholder="Raw OCR text will appear here after scanning… You can edit OCR typos here, then click 'Re-parse with AI' to refresh the fields below without rescanning the image."></textarea>
-        </div>
-        <!-- JSON EDITOR -->
-        <div class="split-json">
-          <div class="split-label">
-            <span class="split-label-left">Structured Fields — <span id="lang-tag" style="color:var(--text-muted);font-size:9px;font-weight:400;">English</span></span>
-            <span id="parser-badge" class="regex" style="display:none;"></span>
-          </div>
-          <div class="split-json-body">
-
-            <!-- ENGLISH FIELDS -->
-            <div id="eng-fields" class="lang-section show">
-              <div class="json-field"><label>Company Name</label><input type="text" id="f-company" placeholder="e.g. Restaurant XYZ"/></div>
-              <div class="json-field"><label>Date</label><input type="text" id="f-date" placeholder="MM/DD/YYYY"/></div>
-              <div class="num-grid">
-                <div class="json-field"><label>Subtotal ($)</label><input type="number" step="0.01" id="f-subtotal" placeholder="0.00"/></div>
-                <div class="json-field"><label>Tax ($)</label><input type="number" step="0.01" id="f-tax" placeholder="0.00"/></div>
-                <div class="json-field"><label>Gratuity ($)</label><input type="number" step="0.01" id="f-gratuity" placeholder="0.00"/></div>
-                <div class="json-field"><label>Total ($)</label><input type="number" step="0.01" id="f-total" placeholder="0.00"/></div>
-              </div>
-              <div class="json-field"><label>Items (JSON)</label><textarea id="f-items" placeholder='[{"qty":"2","name":"HOUSE VODKA","price":24.00}]'></textarea></div>
-            </div>
-
-            <!-- TURKISH FIELDS -->
-            <div id="tur-fields" class="lang-section">
-              <div class="json-field"><label>Şirket Adı</label><input type="text" id="f-sirket" placeholder="Şirket adı…"/></div>
-              <div class="num-grid" style="grid-template-columns:1fr 1fr;">
-                <div class="json-field"><label>Tarih</label><input type="text" id="f-tarih" placeholder="GG.AA.YYYY"/></div>
-                <div class="json-field"><label>Saat</label><input type="text" id="f-saat" placeholder="HH:MM"/></div>
-                <div class="json-field"><label>VKN</label><input type="text" id="f-vkn" placeholder="10 haneli VKN"/></div>
-                <div class="json-field"><label>Fiş No</label><input type="text" id="f-fisno" placeholder="Fiş No"/></div>
-                <div class="json-field"><label>Toplam KDV (₺)</label><input type="number" step="0.01" id="f-kdv" placeholder="0.00"/></div>
-                <div class="json-field"><label>Toplam Tutar (₺)</label><input type="number" step="0.01" id="f-tutar" placeholder="0.00"/></div>
-              </div>
-              <div class="json-field"><label>Ürünler (JSON)</label><textarea id="f-urunler" placeholder='[{"ad":"EKMEK","kdv_oran":"8","fiyat":5.00}]'></textarea></div>
-            </div>
-
-          </div>
-        </div>
-      </div>
-
-    </div>
+    {% if not llm_enabled %}<div style="font-size:11px;color:var(--text-muted)">AI parsing is disabled on this server (no GROQ_API_KEY). Regex fallback is used.</div>{% endif %}
   </div>
 
-  <!-- Mid action bar -->
-  <div class="mid-actions">
-    <button class="btn btn-secondary btn-sm" onclick="scrollToRaw()">📄 Raw Text</button>
-    <button class="btn btn-secondary btn-sm" onclick="scrollToJson()">{ } Fields</button>
-    <button class="btn btn-success btn-sm"   onclick="saveToDatabase()" id="btn-save-db">💾 Save to DB</button>
-    <button class="btn btn-primary btn-sm"   onclick="openDbModal()">🗄 Database</button>
-    <button class="btn btn-info btn-sm"      onclick="exportCurrentFile()">📥 Save Files</button>
-    <div style="flex:1;"></div>
-    <span id="scan-result-label"></span>
-  </div>
-
-</div>
-
-<!-- ══════════════════ RIGHT PANEL ══════════════════ -->
-<div class="panel" id="right-panel">
-  <div class="panel-header">
-    <div class="panel-title">Tools</div>
-  </div>
-  <div class="right-actions">
-    <button class="btn btn-primary btn-block"   onclick="openDbModal()">🗄 View Database</button>
-    <div class="right-divider"></div>
-    <div class="right-label">AI Parsing</div>
-    <button class="btn btn-ai btn-block"        onclick="openAiModal()">✨ AI Parser Settings</button>
-    <button class="btn btn-secondary btn-block" onclick="reparseWithAI()">↻ Re-parse Current with AI</button>
-    <div class="right-divider"></div>
-    <div class="right-label">Batch</div>
-    <button class="btn btn-warn btn-block"      onclick="scanAllSelected()">⚡ Scan Selected (Regex)</button>
-    <button class="btn btn-ai btn-block"        onclick="scanAllSelectedAI()">✨ Scan Selected (AI)</button>
-    <button class="btn btn-secondary btn-block" onclick="openBatchReviewModal()">📋 Review Batch</button>
-    <button class="btn btn-info btn-block"      onclick="exportBatchFiles()">💾 Save Files (ZIP)</button>
-    <div class="right-divider"></div>
-    <div class="right-label">Language / Model</div>
-    <button class="btn btn-secondary btn-block" onclick="openLangModal()">🌐 Change Language</button>
-    <div class="right-divider"></div>
-    <div class="right-label">Export</div>
-    <button class="btn btn-info btn-block"      onclick="exportExcel()">📊 Export to Excel</button>
-    <div class="right-divider"></div>
-    <div class="right-label">Help</div>
-    <button class="btn btn-secondary btn-block" onclick="openDocModal()">📖 Documentation</button>
-  </div>
-</div>
-
-</div><!-- /main-layout -->
-
-<!-- ══════════════════ DB MODAL ══════════════════ -->
-<div class="modal-overlay" id="db-modal">
-  <div class="modal">
-    <div class="modal-header">
-      <div class="modal-title">🗄 Receipt Database</div>
-      <div class="modal-actions">
-        <button class="btn btn-info btn-sm"      onclick="exportExcel()">📊 Export Excel</button>
-        <button class="btn btn-secondary btn-sm" onclick="loadDbRecords()">🔄 Refresh</button>
-        <button class="modal-close"              onclick="closeDbModal()">✕</button>
-      </div>
-    </div>
-    <div class="modal-body">
-      <div class="db-tabs">
-        <div class="db-tab active" onclick="switchDbTab(this,'eng')">🇬🇧 English Receipts</div>
-        <div class="db-tab"        onclick="switchDbTab(this,'tur')">🇹🇷 Turkish Receipts</div>
-      </div>
-      <div id="db-table-container"><p style="text-align:center;color:var(--text-muted);padding:30px;font-size:12px;">Loading…</p></div>
+  <!-- RIGHT: fields -->
+  <div class="card">
+    <div class="card-title">Extracted fields (editable)</div>
+    <div id="fields" style="color:var(--text-muted)">Nothing scanned yet.</div>
+    <div class="row">
+      <button class="btn btn-sm" id="saveBtn" onclick="saveCurrent()" disabled>💾 Save to my records</button>
+      <button class="btn btn-secondary btn-sm" onclick="openDB()">My records</button>
     </div>
   </div>
 </div>
 
-<!-- ══════════════════ BATCH REVIEW MODAL ══════════════════ -->
-<div class="modal-overlay" id="batch-modal">
-  <div class="modal batch-modal">
-    <div class="modal-header">
-      <div class="modal-title">📋 Review &amp; Edit Batch Results</div>
-      <div class="modal-actions">
-        <button class="btn btn-success btn-sm" onclick="saveBatchAll()">💾 Save All to DB</button>
-        <button class="btn btn-info btn-sm"    onclick="exportBatchFiles()">📥 Download Files (ZIP)</button>
-        <button class="modal-close"            onclick="closeBatchModal()">✕</button>
-      </div>
-    </div>
-    <div class="modal-body" id="batch-modal-body">
-      <p style="color:var(--text-muted);font-size:12px;text-align:center;">No batch results yet. Run "Scan All Selected" first.</p>
-    </div>
+<!-- Batch review modal -->
+<div class="modal" id="batchModal"><div class="box">
+  <div class="card-title">Batch review — edit then save</div>
+  <div id="batchBody"></div>
+  <div class="row">
+    <button class="btn btn-sm" onclick="saveBatch()">💾 Save all</button>
+    <button class="btn btn-secondary btn-sm" onclick="exportBatch()">⬇ Export ZIP</button>
+    <button class="btn btn-secondary btn-sm" onclick="closeM('batchModal')">Close</button>
   </div>
-</div>
+</div></div>
 
-<!-- ══════════════════ AI PARSER MODAL ══════════════════ -->
-<div class="modal-overlay" id="ai-modal">
-  <div class="modal ai-modal">
-    <div class="modal-header">
-      <div class="modal-title">✨ AI Parser Settings</div>
-      <button class="modal-close" onclick="closeAiModal()">✕</button>
-    </div>
-    <div class="modal-body">
-      <p style="font-size:11px;color:var(--text-muted);margin-bottom:14px;font-family:var(--font-m);line-height:1.7;">
-        Tesseract still does the OCR step exactly as before — these settings only change
-        how the raw OCR text is turned into structured fields.
-      </p>
-
-      <div class="ai-option selected" id="parser-opt-regex" onclick="selectParserMode('regex')">
-        <div class="ai-name">⚡ Regex Parser <span class="ai-pill fast">FAST · DEFAULT</span></div>
-        <div class="ai-desc">
-          Rule-based field extraction using regular expressions. Instant, no extra
-          dependencies, but brittle when OCR text has typos, unusual layouts,
-          or formats the regex rules don't anticipate.
-        </div>
-      </div>
-
-      <div class="ai-option" id="parser-opt-llm" onclick="selectParserMode('llm')">
-        <div class="ai-name">✨ AI Parser (Groq Cloud) <span class="ai-pill smart">AI · MORE FLEXIBLE</span></div>
-        <div class="ai-desc">
-          The same raw Tesseract OCR text is sent to a Groq-hosted language
-          model (llama-3.3-70b-versatile) over the cloud API, which returns
-          the same JSON structure as the regex parser but can handle messy
-          text, unusual receipt layouts, and minor OCR typos far better than
-          fixed regex rules.
-          <br/><br/>
-          <strong style="color:var(--ai)">Setup required (one-time):</strong><br/>
-          <code style="font-family:var(--font-m);color:var(--accent);">pip install groq</code><br/>
-          Set the <code style="font-family:var(--font-m);color:var(--accent);">GROQ_API_KEY</code>
-          environment variable with a key from
-          <a href="https://console.groq.com/keys" target="_blank" style="color:var(--ai);">console.groq.com/keys</a>
-          (see README for OS-specific instructions).
-          <br/><br/>
-          No model download, no GPU needed — each parse is a single API
-          request. If the package or API key are missing, or the request
-          fails, the app automatically falls back to the regex parser and
-          tells you via the "regex_fallback" badge.
-        </div>
-      </div>
-
-
-      <div style="margin-top:14px;padding:12px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);font-size:11px;color:var(--text-muted);font-family:var(--font-m);line-height:1.8;">
-        💡 <strong style="color:var(--text)">Tip:</strong> You can also fix obvious OCR typos directly
-        in the <em>Raw OCR Text</em> box, then click <strong style="color:var(--ai)">"✨ Re-parse with AI"</strong>
-        (next to the Raw OCR Text label) to re-extract fields from your corrected text —
-        without re-running OCR on the image at all.
-      </div>
-    </div>
+<!-- DB modal -->
+<div class="modal" id="dbModal"><div class="box">
+  <div class="card-title">My saved receipts</div>
+  <div class="row">
+    <select id="dbLang" onchange="loadDB()"><option value="eng">English</option><option value="tur">Türkçe</option></select>
+    <button class="btn btn-secondary btn-sm" onclick="location.href='/export_excel?lang='+dbLang.value">⬇ Excel</button>
+    <button class="btn btn-secondary btn-sm" onclick="closeM('dbModal')">Close</button>
   </div>
-</div>
+  <div id="dbBody" style="overflow-x:auto"></div>
+</div></div>
+<div id="toast"></div>
 
-<!-- ══════════════════ LANG MODAL ══════════════════ -->
-<div class="modal-overlay" id="lang-modal">
-  <div class="modal lang-modal">
-    <div class="modal-header">
-      <div class="modal-title">🌐 Language &amp; OCR Model</div>
-      <button class="modal-close" onclick="closeLangModal()">✕</button>
-    </div>
-    <div class="modal-body">
-      <p style="font-size:11px;color:var(--text-muted);margin-bottom:14px;font-family:var(--font-m);">Active model is shown in the header. Switching changes both the OCR pipeline and JSON field schema.</p>
-
-      <div class="lang-option selected" onclick="selectLang(this,'eng','English','ocr_eng')" data-lang="eng">
-        <div>
-          <div class="lang-name">🇬🇧 English</div>
-          <div class="lang-desc">Uses <strong style="color:var(--accent)">ocr_eng.py</strong> pipeline</div>
-          <div class="lang-steps">Grayscale → 1.5× upscale → Median blur → Adaptive threshold → Dilate/Erode</div>
-          <div class="lang-steps" style="margin-top:3px;">Fields: Company, Date, Items, Subtotal, Tax, Gratuity, Total</div>
-        </div>
-        <span class="lang-badge-sm">ENG</span>
-      </div>
-
-      <div class="lang-option" onclick="selectLang(this,'tur','Turkish','ocr_tr')" data-lang="tur">
-        <div>
-          <div class="lang-name">🇹🇷 Turkish</div>
-          <div class="lang-desc">Uses <strong style="color:var(--accent)">ocr_tr.py</strong> pipeline</div>
-          <div class="lang-steps">Grayscale → 1.5× upscale → Median blur → Adaptive threshold → Dilate/Erode</div>
-          <div class="lang-steps" style="margin-top:3px;">Fields: Şirket Adı, VKN, Tarih, Saat, Fiş No, Ürünler, KDV, Tutar</div>
-        </div>
-        <span class="lang-badge-sm">TUR</span>
-      </div>
-
-      <div style="margin-top:12px;padding:10px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);font-size:11px;color:var(--text-muted);font-family:var(--font-m);line-height:1.7;">
-        ℹ️ Turkish requires <code style="color:var(--accent)">tur.traineddata</code> in <code style="color:var(--accent)">C:\\Program Files\\Tesseract-OCR\\tessdata\\</code>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- ══════════════════ DOC MODAL ══════════════════ -->
-<div class="modal-overlay" id="doc-modal">
-  <div class="modal" style="max-width:700px;">
-    <div class="modal-header">
-      <div class="modal-title">📖 Documentation</div>
-      <button class="modal-close" onclick="closeDocModal()">✕</button>
-    </div>
-    <div class="modal-body">
-      <div class="doc-section">
-        <h3>Overview</h3>
-        <p>Receipt Scanner &amp; Store extracts structured data from receipt images using Tesseract OCR and stores results in SQLite. Supports English (<code>ocr_eng.py</code>) and Turkish (<code>ocr_tr.py</code>) pipelines.</p>
-      </div>
-      <div class="doc-section">
-        <h3>Two Ways to Parse OCR Text</h3>
-        <ul>
-          <li><strong>Regex (default, fast):</strong> Rule-based field extraction. Instant, no dependencies, but can miss fields on unusual formats or OCR typos.</li>
-          <li><strong>AI (Groq Cloud):</strong> The same raw OCR text is sent to a Groq-hosted language model (llama-3.3-70b-versatile), which returns the same JSON schema but handles messy/unusual text far more gracefully. Requires <code>pip install groq</code> and a <code>GROQ_API_KEY</code> environment variable (free key at <a href="https://console.groq.com/keys" target="_blank" style="color:var(--ai);">console.groq.com/keys</a>). Falls back to regex automatically if unavailable.</li>
-        </ul>
-      </div>
-      <div class="doc-section">
-        <h3>Single Receipt Workflow</h3>
-        <ul>
-          <li>Upload receipt images via drag-drop or the Upload button</li>
-          <li>Click a receipt to select and preview it</li>
-          <li>Click <code>🔍 Scan (Regex)</code> or <code>✨ Scan (AI)</code> — runs OCR through <code>ocr_engine.py</code> and parses with the chosen method</li>
-          <li>Review &amp; edit the Raw Text and structured fields</li>
-          <li>If you edit the Raw Text, click <code>✨ Re-parse with AI</code> or <code>↺ Re-parse (Regex)</code> to refresh the fields below — without rescanning the image</li>
-          <li>Click <code>Save to DB</code> to persist, or <code>Save Files</code> for raw.txt + data.json</li>
-        </ul>
-      </div>
-      <div class="doc-section">
-        <h3>Batch Scan Workflow</h3>
-        <ul>
-          <li>Check the checkboxes on multiple receipts in the left panel</li>
-          <li>Click <code>Scan All Selected</code> (regex) or <code>Scan Selected (AI)</code> in the right panel</li>
-          <li>Use the batch navigator (Prev / Next) in the middle panel to review each result</li>
-          <li>Click <code>Review All &amp; Save</code> to open the batch modal — edit each receipt before saving</li>
-          <li>Click <code>Save All to DB</code> in the modal, or <code>Download Files (ZIP)</code> for raw.txt + data.json per receipt</li>
-        </ul>
-      </div>
-      <div class="doc-section">
-        <h3>Database</h3>
-        <p>English receipts → <code>receipts_eng</code> table. Turkish receipts → <code>receipts_tr</code> table. Switch tabs in the Database modal to view each. Export either to a styled <code>.xlsx</code> file.</p>
-      </div>
-      <div class="doc-section">
-        <h3>Setup</h3>
-        <ul>
-          <li><code>pip install flask pytesseract opencv-python numpy openpyxl</code></li>
-          <li>For AI parsing: <code>pip install groq</code> and set the <code>GROQ_API_KEY</code> environment variable (free key at <a href="https://console.groq.com/keys" target="_blank" style="color:var(--ai);">console.groq.com/keys</a>)</li>
-          <li>Tesseract installed + <code>tur.traineddata</code> for Turkish</li>
-          <li>Run: <code>python app.py</code> → open <code>http://localhost:5000</code></li>
-        </ul>
-      </div>
-    </div>
-  </div>
-</div>
-
-<div id="toast-container"></div>
-
-<!-- ══════════════════ JAVASCRIPT ══════════════════ -->
 <script>
-// ── State ─────────────────────────────────────────────────────────────────
-let selectedFile    = null;
-let currentLang     = 'eng';
-let currentRaw      = '';
-let currentStructured = null;
-let checkedFiles    = new Set();
-let batchResults    = [];   // [{filename, raw, structured, lang, error?, parser?}]
-let batchIndex      = 0;
-let dbLang          = 'eng';
-let scannedCount    = 0;
-let parserMode      = 'regex'; // 'regex' | 'llm' -- default for the "AI" buttons
+const $=id=>document.getElementById(id);
+const CSRF=document.querySelector('meta[name=csrf-token]').content;
+let uploads={{ uploads|tojson }}, current=null, cur={raw:'',structured:null,lang:'eng'}, batch=[];
 
-// ── UPLOAD ─────────────────────────────────────────────────────────────────
-function uploadFiles(files) {
-  const fd = new FormData();
-  Array.from(files).forEach(f => fd.append('file', f));
-  fetch('/upload', {method:'POST', body:fd})
-    .then(r=>r.json())
-    .then(d=>{
-      if(d.success){ toast(`Uploaded ${d.saved.length} file(s)`, 'success'); refreshUploadList(d.uploads); }
-      else toast(d.error||'Upload failed','error');
-    });
+function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',3500)}
+async function api(url,body){
+  const r=await fetch(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-CSRFToken':CSRF},body:body?JSON.stringify(body):undefined});
+  if(r.status===401||r.redirected&&r.url.includes('/auth/login')){location='/auth/login';throw new Error('auth')}
+  let j={};try{j=await r.json()}catch(e){}
+  if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
+  return j;
 }
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function closeM(id){$(id).classList.remove('open')}
 
-const dz = document.getElementById('drop-zone');
-dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('drag-over');});
-dz.addEventListener('dragleave',()=>dz.classList.remove('drag-over'));
-dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('drag-over');uploadFiles(e.dataTransfer.files);});
-
-function refreshUploadList(uploads){
-  const body = document.getElementById('receipt-list-body');
-  document.getElementById('upload-count').textContent = uploads.length+' file(s) in queue';
-  document.getElementById('total-count').textContent  = uploads.length;
-  if(!uploads.length){
-    body.innerHTML='<div class="empty-state"><div class="icon">🧾</div><p>No receipts uploaded yet.</p></div>';
-    checkedFiles.clear(); updateSelectedCount(); return;
-  }
-  body.innerHTML=`<div class="receipt-list" id="receipt-list">
-    ${uploads.map(f=>`
-      <div class="receipt-item${f===selectedFile?' active':''}" data-filename="${f}" onclick="selectReceipt(this,'${f}')">
-        <input type="checkbox" class="receipt-check"${checkedFiles.has(f)?' checked':''} onclick="toggleCheck(event,this,'${f}')" title="Select for batch"/>
-        <img src="/uploads/${f}" class="receipt-thumb" alt="${f}"/>
-        <div class="receipt-info">
-          <div class="receipt-name">${f}</div>
-          <div class="receipt-meta" id="meta-${f}">idle</div>
-        </div>
-        <div class="status-dot idle" id="dot-${f}"></div>
-      </div>`).join('')}
-  </div>`;
+/* ── file list ── */
+function renderFiles(){
+  $('cnt').textContent=uploads.length;
+  $('flist').innerHTML=uploads.map(f=>`<div class="fitem ${f===current?'sel':''}" data-f="${esc(f)}">
+    <input type="checkbox" class="chk" value="${esc(f)}"><span>${esc(f)}</span><span class="x" data-del="${esc(f)}">✕</span></div>`).join('')||'<div style="color:var(--text-muted);font-size:12px">No uploads yet</div>';
 }
-
-// ── CHECKBOX ───────────────────────────────────────────────────────────────
-function toggleCheck(e, cb, fn){
-  e.stopPropagation();
-  if(cb.checked) checkedFiles.add(fn);
-  else checkedFiles.delete(fn);
-  updateSelectedCount();
-}
-function updateSelectedCount(){
-  document.getElementById('selected-count').textContent = checkedFiles.size;
-}
-
-// ── SELECT ────────────────────────────────────────────────────────────────
-function selectReceipt(el, filename){
-  document.querySelectorAll('.receipt-item').forEach(i=>i.classList.remove('active'));
-  el.classList.add('active');
-  selectedFile = filename;
-  document.getElementById('preview-filename').textContent = filename;
-  const img = document.getElementById('preview-img');
-  img.src = '/uploads/'+filename;
-  img.style.display='block';
-  document.getElementById('no-image-msg').style.display='none';
-  document.getElementById('scan-result-label').textContent='Ready to scan';
-
-  // If this file has batch results, show them
-  const br = batchResults.find(r=>r.filename===filename);
-  if(br && !br.error){ showResult(br); }
-}
-
-// ── SCAN (REGEX, single) ───────────────────────────────────────────────────
-function scanSelected(){
-  doScan('/scan', false);
-}
-// ── SCAN (AI, single) ──────────────────────────────────────────────────────
-function scanSelectedAI(){
-  doScan('/scan_llm', true);
-}
-
-function doScan(endpoint, isAi){
-  if(!selectedFile){ toast('Select a receipt first','error'); return; }
-  setScanLoading(true, isAi
-    ? 'Running Tesseract OCR, then parsing with the Groq AI parser…'
-    : 'Scanning with '+currentLang.toUpperCase()+'…', isAi);
-
-  fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({filename:selectedFile, lang:currentLang})})
-  .then(r=>r.json())
-  .then(d=>{
-    setScanLoading(false);
-    if(d.success){
-      showResult(d);
-      updateDot(selectedFile,'done'); setMeta(selectedFile,'✓ scanned');
-      scannedCount++; document.getElementById('scanned-count').textContent=scannedCount;
-      announceParser(d.parser);
-      const label = d.parser==='llm' ? 'AI (Groq)' : (d.parser==='regex_fallback' ? 'AI requested → fell back to regex' : 'Regex');
-      document.getElementById('scan-result-label').textContent=`✓ Done · ${label}`;
-      toast('Scan complete — parser: '+label, d.parser==='llm'?'ai':'success');
-    } else {
-      toast(d.error||'Scan failed','error');
-      updateDot(selectedFile,'error'); setMeta(selectedFile,'✗ error');
-      document.getElementById('scan-result-label').textContent='✗ Failed';
-    }
-  })
-  .catch(e=>{ setScanLoading(false); toast('Network error: '+e.message,'error'); });
-}
-
-// ── BATCH SCAN (REGEX) ─────────────────────────────────────────────────────
-function scanAllSelected(){ doBatchScan('/scan_batch', false); }
-// ── BATCH SCAN (AI) ────────────────────────────────────────────────────────
-function scanAllSelectedAI(){ doBatchScan('/scan_batch_llm', true); }
-
-function doBatchScan(endpoint, isAi){
-  if(checkedFiles.size===0){ toast('Check at least one receipt','error'); return; }
-  const files = [...checkedFiles];
-  files.forEach(f=>{ updateDot(f,'queued'); setMeta(f,'queued'); });
-  setScanLoading(true, isAi
-    ? `Scanning ${files.length} receipt(s) with Tesseract + the Groq AI parser… this can take a moment.`
-    : `Scanning ${files.length} receipt(s)…`, isAi);
-  batchResults = [];
-
-  fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({filenames:files, lang:currentLang})})
-  .then(r=>r.json())
-  .then(d=>{
-    setScanLoading(false);
-    if(!d.success){ toast(d.error||'Batch scan failed','error'); return; }
-    batchResults = d.results;
-    batchIndex   = 0;
-    let ok=0, err=0, llm=0, fallback=0;
-    d.results.forEach(r=>{
-      if(r.error){ updateDot(r.filename,'error'); setMeta(r.filename,'✗ error'); err++; }
-      else {
-        updateDot(r.filename,'done');
-        if(r.parser==='llm'){ setMeta(r.filename,'✓ AI'); llm++; }
-        else if(r.parser==='regex_fallback'){ setMeta(r.filename,'✓ AI→regex'); fallback++; }
-        else { setMeta(r.filename,'✓ scanned'); }
-        ok++; scannedCount++;
-      }
-    });
-    document.getElementById('scanned-count').textContent = scannedCount;
-    showBatchNav();
-    showResult(batchResults[0]);
-    let msg = `Batch done — ${ok} OK, ${err} failed`;
-    if(isAi) msg += ` (${llm} via AI, ${fallback} fell back to regex)`;
-    toast(msg, err? 'info':'success');
-  })
-  .catch(e=>{ setScanLoading(false); toast('Network error: '+e.message,'error'); });
-}
-
-function showBatchNav(){
-  const nav = document.getElementById('batch-nav');
-  nav.style.display = batchResults.length>0 ? 'flex' : 'none';
-  updateBatchNavLabel();
-}
-function updateBatchNavLabel(){
-  document.getElementById('bn-label').textContent =
-    `Batch: ${batchIndex+1} / ${batchResults.length} — ${batchResults[batchIndex]?.filename||''}`;
-}
-function batchNav(dir){
-  batchIndex = Math.max(0, Math.min(batchResults.length-1, batchIndex+dir));
-  const r = batchResults[batchIndex];
-  updateBatchNavLabel();
-  if(r && !r.error){
-    showResult(r);
-    const item = document.querySelector(`.receipt-item[data-filename="${r.filename}"]`);
-    if(item) selectReceipt(item, r.filename);
-  }
-}
-
-// ── SHOW RESULT ────────────────────────────────────────────────────────────
-function showResult(d){
-  currentRaw        = d.raw||'';
-  currentStructured = d.structured;
-  document.getElementById('raw-text-area').value = currentRaw;
-  if(d.lang==='tur'){ populateTurFields(d.structured); }
-  else               { populateEngFields(d.structured); }
-  announceParser(d.parser);
-}
-
-function announceParser(parser){
-  const badge = document.getElementById('parser-badge');
-  if(!parser){ badge.style.display='none'; return; }
-  badge.style.display='inline-flex';
-  if(parser==='llm'){ badge.className='llm'; badge.textContent='✨ AI Parser (Groq)'; }
-  else if(parser==='regex_fallback'){ badge.className='fallback'; badge.textContent='⚠ AI unavailable → regex fallback'; }
-  else { badge.className='regex'; badge.textContent='⚡ Regex parser'; }
-}
-
-// ── POPULATE ENG / TUR FIELDS ─────────────────────────────────────────────
-function populateEngFields(s, flashAi){
-  if(!s) return;
-  setField('f-company', s.company_name||'', flashAi);
-  setField('f-date', s.date||'', flashAi);
-  setField('f-subtotal', s.subtotal||0, flashAi);
-  setField('f-tax', s.tax||0, flashAi);
-  setField('f-gratuity', s.gratuity||0, flashAi);
-  setField('f-total', s.total||0, flashAi);
-  setField('f-items', JSON.stringify(s.items||[],null,2), flashAi);
-}
-function populateTurFields(s, flashAi){
-  if(!s) return;
-  setField('f-sirket', s.sirket_adi||'', flashAi);
-  setField('f-tarih', s.tarih||'', flashAi);
-  setField('f-saat', s.saat||'', flashAi);
-  setField('f-vkn', s.vkn||'', flashAi);
-  setField('f-fisno', s.fis_no||'', flashAi);
-  setField('f-kdv', s.toplam_kdv||0, flashAi);
-  setField('f-tutar', s.toplam_tutar||0, flashAi);
-  setField('f-urunler', JSON.stringify(s.urunler||[],null,2), flashAi);
-}
-function setField(id, value, flashAi){
-  const el = document.getElementById(id);
-  if(!el) return;
-  el.value = value;
-  if(flashAi){
-    el.classList.remove('ai-updated');
-    // restart animation
-    void el.offsetWidth;
-    el.classList.add('ai-updated');
-    setTimeout(()=>el.classList.remove('ai-updated'), 1700);
-  }
-}
-function clearAllFields(){
-  ['f-company','f-date','f-subtotal','f-tax','f-gratuity','f-total','f-items',
-   'f-sirket','f-tarih','f-saat','f-vkn','f-fisno','f-kdv','f-tutar','f-urunler']
-  .forEach(id=>{const el=document.getElementById(id); if(el) el.value='';});
-}
-function getFormData(){
-  if(currentLang==='tur'){
-    let urunler=[];
-    try{urunler=JSON.parse(document.getElementById('f-urunler').value||'[]');}catch(e){}
-    return{
-      sirket_adi:document.getElementById('f-sirket').value||'Bilinmiyor',
-      tarih:document.getElementById('f-tarih').value||null,
-      saat:document.getElementById('f-saat').value||null,
-      vkn:document.getElementById('f-vkn').value||null,
-      fis_no:document.getElementById('f-fisno').value||null,
-      toplam_kdv:parseFloat(document.getElementById('f-kdv').value)||0,
-      toplam_tutar:parseFloat(document.getElementById('f-tutar').value)||0,
-      urunler
-    };
-  }
-  let items=[];
-  try{items=JSON.parse(document.getElementById('f-items').value||'[]');}catch(e){}
-  const c=document.getElementById('f-company').value;
-  if(!c&&!currentStructured) return null;
-  return{
-    company_name:c||'Unknown',
-    date:document.getElementById('f-date').value||null,
-    items,
-    subtotal:parseFloat(document.getElementById('f-subtotal').value)||0,
-    tax:parseFloat(document.getElementById('f-tax').value)||0,
-    gratuity:parseFloat(document.getElementById('f-gratuity').value)||0,
-    total:parseFloat(document.getElementById('f-total').value)||0
-  };
-}
-
-// ── RE-PARSE RAW TEXT (no OCR) ─────────────────────────────────────────────
-function reparseWithAI(){
-  const raw = document.getElementById('raw-text-area').value;
-  if(!raw.trim()){ toast('Nothing in the Raw OCR Text box to parse','error'); return; }
-  const btn = document.getElementById('btn-reparse-ai');
-  btn.disabled = true; btn.innerHTML = '<span class="spinner ai" style="width:9px;height:9px;"></span> Parsing…';
-
-  fetch('/reparse_llm',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({raw, lang:currentLang})})
-  .then(r=>r.json())
-  .then(d=>{
-    btn.disabled=false; btn.innerHTML='✨ Re-parse with AI';
-    if(!d.success){ toast(d.error||'Re-parse failed','error'); return; }
-    currentStructured = d.structured;
-    if(currentLang==='tur') populateTurFields(d.structured, true);
-    else populateEngFields(d.structured, true);
-    announceParser(d.parser);
-    if(d.parser==='llm') toast('Fields refreshed by Groq AI parser','ai');
-    else toast('AI unavailable — fell back to regex parser','info');
-  })
-  .catch(e=>{ btn.disabled=false; btn.innerHTML='✨ Re-parse with AI'; toast('Network error: '+e.message,'error'); });
-}
-
-function reparseWithRegex(){
-  const raw = document.getElementById('raw-text-area').value;
-  if(!raw.trim()){ toast('Nothing in the Raw OCR Text box to parse','error'); return; }
-  const btn = document.getElementById('btn-reparse-regex');
-  btn.disabled = true;
-
-  fetch('/reparse_regex',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({raw, lang:currentLang})})
-  .then(r=>r.json())
-  .then(d=>{
-    btn.disabled=false;
-    if(!d.success){ toast(d.error||'Re-parse failed','error'); return; }
-    currentStructured = d.structured;
-    if(currentLang==='tur') populateTurFields(d.structured, true);
-    else populateEngFields(d.structured, true);
-    announceParser(d.parser);
-    toast('Fields refreshed by regex parser','success');
-  })
-  .catch(e=>{ btn.disabled=false; toast('Network error: '+e.message,'error'); });
-}
-
-// ── DELETE ────────────────────────────────────────────────────────────────
-function deleteSelected(){
-  if(!selectedFile){ toast('Select a receipt first','error'); return; }
-  if(!confirm('Delete '+selectedFile+'?')) return;
-  fetch('/delete',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({filename:selectedFile})})
-  .then(r=>r.json())
-  .then(d=>{
-    if(d.success){
-      checkedFiles.delete(selectedFile);
-      selectedFile=null; currentStructured=null; currentRaw='';
-      document.getElementById('preview-img').style.display='none';
-      document.getElementById('no-image-msg').style.display='';
-      document.getElementById('preview-filename').textContent='No receipt selected';
-      clearAllFields();
-      document.getElementById('raw-text-area').value='';
-      document.getElementById('parser-badge').style.display='none';
-      refreshUploadList(d.uploads); updateSelectedCount();
-      toast('Receipt deleted','success');
-    } else toast(d.error||'Delete failed','error');
-  });
-}
-
-// ── SAVE TO DB ────────────────────────────────────────────────────────────
-function saveToDatabase(){
-  const structured = getFormData();
-  if(!structured){ toast('No data to save. Scan a receipt first.','error'); return; }
-  fetch('/save_to_db',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({structured, lang:currentLang, raw:currentRaw})})
-  .then(r=>r.json())
-  .then(d=>{ if(d.success) toast('Saved to database!','success'); else toast(d.error||'Save failed','error'); });
-}
-
-// ── SAVE BATCH ALL (from modal) ───────────────────────────────────────────
-function saveBatchAll(){
-  const cards = document.querySelectorAll('.batch-item-card');
-  const records = [];
-  cards.forEach(card=>{
-    const fn   = card.dataset.filename;
-    const lang = card.dataset.lang||'eng';
-    const br   = batchResults.find(r=>r.filename===fn);
-    if(!br||br.error) return;
-    const raw = br.raw||'';
-    let structured;
-    if(lang==='tur'){
-      let urunler=[];
-      try{urunler=JSON.parse(card.querySelector('.bf-urunler').value||'[]');}catch(e){}
-      structured={
-        sirket_adi:card.querySelector('.bf-sirket').value||'Bilinmiyor',
-        tarih:card.querySelector('.bf-tarih').value||null,
-        saat:card.querySelector('.bf-saat').value||null,
-        vkn:card.querySelector('.bf-vkn').value||null,
-        fis_no:card.querySelector('.bf-fisno').value||null,
-        toplam_kdv:parseFloat(card.querySelector('.bf-kdv').value)||0,
-        toplam_tutar:parseFloat(card.querySelector('.bf-tutar').value)||0,
-        urunler
-      };
-    } else {
-      let items=[];
-      try{items=JSON.parse(card.querySelector('.bf-items').value||'[]');}catch(e){}
-      structured={
-        company_name:card.querySelector('.bf-company').value||'Unknown',
-        date:card.querySelector('.bf-date').value||null,
-        items,
-        subtotal:parseFloat(card.querySelector('.bf-subtotal').value)||0,
-        tax:parseFloat(card.querySelector('.bf-tax').value)||0,
-        gratuity:parseFloat(card.querySelector('.bf-gratuity').value)||0,
-        total:parseFloat(card.querySelector('.bf-total').value)||0
-      };
-    }
-    records.push({structured, lang, raw});
-  });
-  if(!records.length){ toast('No valid records to save','error'); return; }
-  fetch('/save_batch',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({records})})
-  .then(r=>r.json())
-  .then(d=>{
-    if(d.success) toast(`Saved ${d.saved} record(s) to DB`+(d.errors.length?` (${d.errors.length} errors)`:''),'success');
-    else toast(d.error,'error');
-  });
-}
-
-// ── EXPORT FILES (current single) ─────────────────────────────────────────
-function exportCurrentFile(){
-  if(!currentStructured){ toast('Scan a receipt first','error'); return; }
-  const records=[{filename:selectedFile||'receipt.jpg', raw:currentRaw, structured:currentStructured}];
-  downloadZip(records);
-}
-
-// ── EXPORT FILES (batch) ──────────────────────────────────────────────────
-function exportBatchFiles(){
-  const records = batchResults.filter(r=>!r.error);
-  if(!records.length){ toast('No scanned results to export','error'); return; }
-
-  const cards = document.querySelectorAll('.batch-item-card');
-  if(cards.length){
-    cards.forEach(card=>{
-      const fn = card.dataset.filename;
-      const lang = card.dataset.lang||'eng';
-      const idx = records.findIndex(r=>r.filename===fn);
-      if(idx===-1) return;
-      if(lang==='tur'){
-        let urunler=[];try{urunler=JSON.parse(card.querySelector('.bf-urunler')?.value||'[]');}catch(e){}
-        records[idx].structured={
-          sirket_adi:card.querySelector('.bf-sirket')?.value||'',
-          tarih:card.querySelector('.bf-tarih')?.value||null,
-          saat:card.querySelector('.bf-saat')?.value||null,
-          vkn:card.querySelector('.bf-vkn')?.value||null,
-          fis_no:card.querySelector('.bf-fisno')?.value||null,
-          toplam_kdv:parseFloat(card.querySelector('.bf-kdv')?.value)||0,
-          toplam_tutar:parseFloat(card.querySelector('.bf-tutar')?.value)||0,
-          urunler
-        };
-      } else {
-        let items=[];try{items=JSON.parse(card.querySelector('.bf-items')?.value||'[]');}catch(e){}
-        records[idx].structured={
-          company_name:card.querySelector('.bf-company')?.value||'',
-          date:card.querySelector('.bf-date')?.value||null,
-          items,
-          subtotal:parseFloat(card.querySelector('.bf-subtotal')?.value)||0,
-          tax:parseFloat(card.querySelector('.bf-tax')?.value)||0,
-          gratuity:parseFloat(card.querySelector('.bf-gratuity')?.value)||0,
-          total:parseFloat(card.querySelector('.bf-total')?.value)||0
-        };
-      }
-    });
-  }
-  downloadZip(records);
-}
-
-function downloadZip(records){
-  toast('Preparing ZIP…','info');
-  fetch('/export_files',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({records})})
-  .then(r=>{
-    if(!r.ok){ r.json().then(d=>toast(d.error||'Export failed','error')); return; }
-    return r.blob();
-  })
-  .then(blob=>{ if(!blob) return;
-    const url=URL.createObjectURL(blob);
-    const a=document.createElement('a'); a.href=url;
-    a.download='receipts_export.zip'; a.click(); URL.revokeObjectURL(url);
-    toast('ZIP downloaded!','success');
-  });
-}
-
-// ── BATCH REVIEW MODAL ────────────────────────────────────────────────────
-function openBatchReviewModal(){
-  if(batchResults.length===0){ toast('Run a batch scan first','error'); return; }
-  const body = document.getElementById('batch-modal-body');
-  const ok   = batchResults.filter(r=>!r.error);
-  const err  = batchResults.filter(r=>r.error);
-
-  let html = '';
-  if(err.length) html += `<p style="color:var(--danger);font-size:11px;margin-bottom:10px;font-family:var(--font-m);">⚠ ${err.length} failed: ${err.map(r=>r.filename).join(', ')}</p>`;
-
-  ok.forEach(r=>{
-    const s=r.structured||{};
-    const lang=r.lang||'eng';
-    const flagEmoji = lang==='tur' ? '🇹🇷' : '🇬🇧';
-    let badge = '<span class="batch-status-badge ok">✓ Regex</span>';
-    if(r.parser==='llm') badge = '<span class="batch-status-badge llm">✨ AI</span>';
-    else if(r.parser==='regex_fallback') badge = '<span class="batch-status-badge ok">⚠ AI→Regex</span>';
-
-    if(lang==='tur'){
-      html+=`<div class="batch-item-card" data-filename="${r.filename}" data-lang="tur">
-        <div class="batch-item-header">
-          <span class="batch-item-name">${flagEmoji} ${r.filename}</span>
-          ${badge}
-        </div>
-        <div class="batch-item-body">
-          <div class="batch-field"><label>Şirket Adı</label><input class="bf-sirket" value="${s.sirket_adi||''}"/></div>
-          <div class="batch-num-grid">
-            <div class="batch-field"><label>Tarih</label><input class="bf-tarih" value="${s.tarih||''}"/></div>
-            <div class="batch-field"><label>Saat</label><input class="bf-saat" value="${s.saat||''}"/></div>
-            <div class="batch-field"><label>VKN</label><input class="bf-vkn" value="${s.vkn||''}"/></div>
-            <div class="batch-field"><label>Fiş No</label><input class="bf-fisno" value="${s.fis_no||''}"/></div>
-            <div class="batch-field"><label>KDV (₺)</label><input class="bf-kdv" type="number" step="0.01" value="${s.toplam_kdv||0}"/></div>
-            <div class="batch-field"><label>Tutar (₺)</label><input class="bf-tutar" type="number" step="0.01" value="${s.toplam_tutar||0}"/></div>
-          </div>
-          <div class="batch-field"><label>Ürünler (JSON)</label><textarea class="bf-urunler">${JSON.stringify(s.urunler||[],null,2)}</textarea></div>
-        </div>
-      </div>`;
-    } else {
-      html+=`<div class="batch-item-card" data-filename="${r.filename}" data-lang="eng">
-        <div class="batch-item-header">
-          <span class="batch-item-name">${flagEmoji} ${r.filename}</span>
-          ${badge}
-        </div>
-        <div class="batch-item-body">
-          <div class="batch-field"><label>Company Name</label><input class="bf-company" value="${s.company_name||''}"/></div>
-          <div class="batch-num-grid">
-            <div class="batch-field"><label>Date</label><input class="bf-date" value="${s.date||''}"/></div>
-            <div class="batch-field"><label>Subtotal</label><input class="bf-subtotal" type="number" step="0.01" value="${s.subtotal||0}"/></div>
-            <div class="batch-field"><label>Tax</label><input class="bf-tax" type="number" step="0.01" value="${s.tax||0}"/></div>
-            <div class="batch-field"><label>Gratuity</label><input class="bf-gratuity" type="number" step="0.01" value="${s.gratuity||0}"/></div>
-            <div class="batch-field" style="grid-column:span 4;"><label>Total</label><input class="bf-total" type="number" step="0.01" value="${s.total||0}"/></div>
-          </div>
-          <div class="batch-field"><label>Items (JSON)</label><textarea class="bf-items">${JSON.stringify(s.items||[],null,2)}</textarea></div>
-        </div>
-      </div>`;
-    }
-  });
-  body.innerHTML = html || '<p style="color:var(--text-muted);font-size:12px;">No successful results.</p>';
-  document.getElementById('batch-modal').classList.add('open');
-}
-function closeBatchModal(){ document.getElementById('batch-modal').classList.remove('open'); }
-
-// ── DB MODAL ──────────────────────────────────────────────────────────────
-function openDbModal(){ document.getElementById('db-modal').classList.add('open'); loadDbRecords(); }
-function closeDbModal(){ document.getElementById('db-modal').classList.remove('open'); }
-function switchDbTab(el, lang){
-  document.querySelectorAll('.db-tab').forEach(t=>t.classList.remove('active'));
-  el.classList.add('active');
-  dbLang=lang; loadDbRecords();
-}
-
-function loadDbRecords(){
-  const container=document.getElementById('db-table-container');
-  container.innerHTML='<p style="text-align:center;color:var(--text-muted);padding:30px;"><span class="spinner"></span></p>';
-  fetch('/db_records?lang='+dbLang)
-    .then(r=>r.json())
-    .then(records=>{
-      if(!records.length){
-        container.innerHTML='<p style="text-align:center;color:var(--text-muted);padding:30px;font-size:12px;">No records yet.</p>';
-        return;
-      }
-      let thead='', rows='';
-      if(dbLang==='tur'){
-        thead=`<tr><th>ID</th><th>Şirket</th><th>VKN</th><th>Tarih</th><th>Saat</th><th>Fiş No</th><th>Ürünler</th><th>KDV (₺)</th><th>Tutar (₺)</th><th>Kayıt</th><th>Sil</th></tr>`;
-        rows=records.map(r=>{
-          const ur=(r.urunler||[]).map(i=>`<span class="item-pill">${i.ad} %${i.kdv_oran} ₺${i.fiyat}</span>`).join('')||'-';
-          return `<tr id="row-${r.id}">
-            <td class="col-id">#${r.id}</td>
-            <td>${r.sirket_adi||'-'}</td><td>${r.vkn||'-'}</td>
-            <td>${r.tarih||'-'}</td><td>${r.saat||'-'}</td><td>${r.fis_no||'-'}</td>
-            <td style="max-width:220px;">${ur}</td>
-            <td class="col-money">₺${(r.toplam_kdv||0).toFixed(2)}</td>
-            <td class="col-money" style="font-weight:700;color:var(--accent2);">₺${(r.toplam_tutar||0).toFixed(2)}</td>
-            <td style="white-space:nowrap;font-size:10px;">${r.kayit_tarihi||'-'}</td>
-            <td><button class="btn btn-danger btn-sm" onclick="deleteRecord(${r.id})">🗑</button></td>
-          </tr>`;}).join('');
-      } else {
-        thead=`<tr><th>ID</th><th>Company</th><th>Date</th><th>Items</th><th>Subtotal</th><th>Tax</th><th>Gratuity</th><th>Total</th><th>Saved At</th><th>Del</th></tr>`;
-        rows=records.map(r=>{
-          const it=(r.items||[]).map(i=>`<span class="item-pill">${i.qty}× ${i.name} $${parseFloat(i.price||0).toFixed(2)}</span>`).join('')||'-';
-          return `<tr id="row-${r.id}">
-            <td class="col-id">#${r.id}</td>
-            <td>${r.company_name||'-'}</td><td>${r.date||'-'}</td>
-            <td style="max-width:240px;">${it}</td>
-            <td class="col-money">$${(r.subtotal||0).toFixed(2)}</td>
-            <td class="col-money">$${(r.tax||0).toFixed(2)}</td>
-            <td class="col-money">$${(r.gratuity||0).toFixed(2)}</td>
-            <td class="col-money" style="font-weight:700;color:var(--accent2);">$${(r.total||0).toFixed(2)}</td>
-            <td style="white-space:nowrap;font-size:10px;">${r.saved_datetime||'-'}</td>
-            <td><button class="btn btn-danger btn-sm" onclick="deleteRecord(${r.id})">🗑</button></td>
-          </tr>`;}).join('');
-      }
-      container.innerHTML=`<table class="db-table"><thead>${thead}</thead><tbody>${rows}</tbody></table>`;
-    })
-    .catch(e=>{ container.innerHTML=`<p style="text-align:center;color:var(--danger);padding:30px;">${e.message}</p>`; });
-}
-
-function deleteRecord(id){
-  if(!confirm('Delete record #'+id+'?')) return;
-  fetch('/delete_record',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({id, lang:dbLang})})
-  .then(r=>r.json())
-  .then(d=>{
-    if(d.success){ document.getElementById('row-'+id)?.remove(); toast('Record deleted','success'); }
-    else toast(d.error,'error');
-  });
-}
-
-// ── EXPORT EXCEL ──────────────────────────────────────────────────────────
-function exportExcel(){ toast('Preparing Excel…','info'); window.location.href='/export_excel?lang='+dbLang; }
-
-// ── LANG MODAL ────────────────────────────────────────────────────────────
-function openLangModal(){ document.getElementById('lang-modal').classList.add('open'); }
-function closeLangModal(){ document.getElementById('lang-modal').classList.remove('open'); }
-function selectLang(el, langCode, langName, modelName){
-  document.querySelectorAll('.lang-option').forEach(o=>o.classList.remove('selected'));
-  el.classList.add('selected');
-  currentLang = langCode;
-  const flag = langCode==='tur'?'🇹🇷':'🇬🇧';
-  document.getElementById('current-lang-badge').textContent = flag+' '+langCode.toUpperCase()+' — '+modelName;
-  document.getElementById('eng-fields').classList.toggle('show', langCode==='eng');
-  document.getElementById('tur-fields').classList.toggle('show', langCode==='tur');
-  document.getElementById('lang-tag').textContent = langCode==='tur'?'Turkish':'English';
-  clearAllFields();
-  document.getElementById('raw-text-area').value='';
-  document.getElementById('parser-badge').style.display='none';
-  toast('Language: '+langName+' | Model: '+modelName,'success');
-  closeLangModal();
-}
-
-// ── AI PARSER MODAL ───────────────────────────────────────────────────────
-function openAiModal(){ document.getElementById('ai-modal').classList.add('open'); }
-function closeAiModal(){ document.getElementById('ai-modal').classList.remove('open'); }
-function selectParserMode(mode){
-  parserMode = mode;
-  document.getElementById('parser-opt-regex').classList.toggle('selected', mode==='regex');
-  document.getElementById('parser-opt-llm').classList.toggle('selected', mode==='llm');
-}
-
-// ── DOC MODAL ─────────────────────────────────────────────────────────────
-function openDocModal(){ document.getElementById('doc-modal').classList.add('open'); }
-function closeDocModal(){ document.getElementById('doc-modal').classList.remove('open'); }
-
-// Close modals on backdrop click
-document.querySelectorAll('.modal-overlay').forEach(o=>{
-  o.addEventListener('click',e=>{ if(e.target===o) o.classList.remove('open'); });
+$('flist').addEventListener('click',async e=>{
+  const del=e.target.dataset.del;
+  if(del){if(!confirm('Delete '+del+'?'))return;
+    try{const j=await api('/delete',{filename:del});uploads=j.uploads;if(current===del)current=null;renderFiles()}catch(x){toast(x.message)}return}
+  if(e.target.classList.contains('chk'))return;
+  const it=e.target.closest('.fitem');if(it){current=it.dataset.f;renderFiles();
+    $('preview').innerHTML=`<img src="/uploads/${encodeURIComponent(current)}">`}
 });
-
-// ── UI HELPERS ────────────────────────────────────────────────────────────
-function setScanLoading(on, text='', isAi=false){
-  const ol=document.getElementById('scan-loading');
-  ol.classList.toggle('show',on);
-  if(text) document.getElementById('scan-loading-text').textContent=text;
-  document.getElementById('scan-spinner').className = isAi ? 'spinner ai' : 'spinner';
+$('selAll').onchange=e=>document.querySelectorAll('.chk').forEach(c=>c.checked=e.target.checked);
+const drop=$('drop');
+drop.onclick=()=>$('fileInput').click();
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
+drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload(e.dataTransfer.files)};
+$('fileInput').onchange=e=>upload(e.target.files);
+async function upload(files){
+  const fd=new FormData();[...files].forEach(f=>fd.append('file',f));
+  try{const r=await fetch('/upload',{method:'POST',headers:{'X-CSRFToken':CSRF},body:fd});
+    const j=await r.json();if(!r.ok)throw new Error(j.error);uploads=j.uploads;renderFiles();toast('Uploaded '+j.saved.length+' file(s)')}
+  catch(x){toast(x.message)}
 }
-function updateDot(fn, state){
-  const d=document.getElementById('dot-'+fn);
-  if(d){ d.className='status-dot '+state; }
-  const item=document.querySelector(`.receipt-item[data-filename="${fn}"]`);
-  if(item){ item.classList.remove('queued','scanned','error');
-    if(state==='done') item.classList.add('scanned');
-    else if(state==='error') item.classList.add('error');
-    else if(state==='queued') item.classList.add('queued');
+
+/* ── scanning ── */
+async function scanOne(ai){
+  if(!current)return toast('Select a receipt first');
+  toast('Scanning…');
+  try{const j=await api(ai?'/scan_llm':'/scan',{filename:current,lang:$('lang').value});
+    cur={raw:j.raw,structured:j.structured,lang:j.lang};$('raw').value=j.raw;setParser(j.parser);renderFields();
+    toast(j.parser==='regex_fallback'?'AI unavailable → regex fallback':'Scan complete')}
+  catch(x){toast('Error: '+x.message)}
+}
+function setParser(p){$('parser').textContent=p}
+async function reparse(mode){
+  const raw=$('raw').value;if(!raw.trim())return toast('No raw text');
+  try{const j=await api(mode==='llm'?'/reparse_llm':'/reparse_regex',{raw,lang:$('lang').value});
+    cur={raw,structured:j.structured,lang:j.lang};setParser(j.parser);renderFields();
+    toast(j.parser==='regex_fallback'?'AI unavailable → regex fallback':'Re-parsed')}
+  catch(x){toast('Error: '+x.message)}
+}
+
+/* ── field editor (shared by single + batch) ── */
+function fieldsHTML(s,lang,p){   // p = unique prefix
+  const inp=(k,l,type='text')=>`<div class="form-group"><label>${l}</label><input type="${type}" ${type==='number'?'step="0.01"':''} data-k="${k}" value="${esc(s[k]??'')}"></div>`;
+  let h='';
+  if(lang==='tur'){
+    h+=`<div class="grid2">${inp('sirket_adi','Şirket adı')}${inp('vkn','VKN')}${inp('tarih','Tarih')}${inp('saat','Saat')}${inp('fis_no','Fiş no')}${inp('toplam_kdv','Toplam KDV','number')}</div>${inp('toplam_tutar','Toplam tutar','number')}`;
+    h+=itemsHTML(s.urunler||[],[['ad','Ad'],['kdv_oran','KDV %'],['fiyat','Fiyat']]);
+  }else{
+    h+=`<div class="grid2">${inp('company_name','Company')}${inp('date','Date')}${inp('subtotal','Subtotal','number')}${inp('tax','Tax','number')}${inp('gratuity','Gratuity','number')}${inp('total','Total','number')}</div>`;
+    h+=itemsHTML(s.items||[],[['qty','Qty'],['name','Name'],['price','Price']]);
   }
+  return h;
 }
-function setMeta(fn, text){
-  const m=document.getElementById('meta-'+fn);
-  if(m) m.textContent=text;
+function itemsHTML(items,cols){
+  return `<div class="card-title" style="margin-top:8px">Items</div><table class="data-table items-t"><thead><tr>${cols.map(c=>`<th>${c[1]}</th>`).join('')}<th></th></tr></thead><tbody class="itb" data-cols='${JSON.stringify(cols.map(c=>c[0]))}'>
+  ${items.map(it=>itemRow(it,cols.map(c=>c[0]))).join('')}</tbody></table>
+  <button class="btn btn-secondary btn-sm" type="button" onclick="addItem(this)">+ Add item</button>`;
 }
-function scrollToRaw(){
-  document.getElementById('raw-text-area').scrollIntoView({behavior:'smooth',block:'nearest'});
-  document.getElementById('raw-text-area').focus();
+function itemRow(it,keys){return `<tr>${keys.map(k=>`<td><input data-ik="${k}" value="${esc(it[k]??'')}"></td>`).join('')}<td><span class="x" style="color:var(--red);cursor:pointer" onclick="this.closest('tr').remove()">✕</span></td></tr>`}
+function addItem(btn){const tb=btn.previousElementSibling.querySelector('.itb');tb.insertAdjacentHTML('beforeend',itemRow({},JSON.parse(tb.dataset.cols)))}
+function collect(root,lang){
+  const s={};
+  root.querySelectorAll(':scope [data-k]').forEach(i=>{let v=i.value;
+    if(i.type==='number')v=parseFloat(v)||0;else if(v==='')v=null;s[i.dataset.k]=v});
+  const key=lang==='tur'?'urunler':'items';
+  s[key]=[...root.querySelectorAll('.itb tr')].map(tr=>{const o={};
+    tr.querySelectorAll('[data-ik]').forEach(i=>{o[i.dataset.ik]=(['price','fiyat'].includes(i.dataset.ik))?(parseFloat(String(i.value).replace(',','.'))||0):i.value});return o});
+  if(lang!=='tur'&&!s.company_name)s.company_name='Unknown';
+  if(lang==='tur'&&!s.sirket_adi)s.sirket_adi='Bilinmiyor';
+  return s;
 }
-function scrollToJson(){
-  document.querySelector('.split-json').scrollIntoView({behavior:'smooth',block:'nearest'});
+function renderFields(){
+  $('fields').innerHTML=fieldsHTML(cur.structured,cur.lang);$('saveBtn').disabled=false;
+}
+async function saveCurrent(){
+  const s=collect($('fields'),cur.lang);
+  try{await api('/save_to_db',{structured:s,lang:cur.lang,raw:$('raw').value});toast('Saved ✓')}catch(x){toast(x.message)}
 }
 
-// ── TOAST ─────────────────────────────────────────────────────────────────
-function toast(msg, type='info'){
-  const tc=document.getElementById('toast-container');
-  const t=document.createElement('div');
-  t.className='toast '+type; t.textContent=msg; tc.appendChild(t);
-  setTimeout(()=>{ t.style.opacity='0'; t.style.transition='opacity .3s'; setTimeout(()=>t.remove(),300); },3200);
+/* ── batch ── */
+async function scanBatch(ai){
+  const fns=[...document.querySelectorAll('.chk:checked')].map(c=>c.value);
+  if(!fns.length)return toast('Tick at least one receipt');
+  toast('Scanning '+fns.length+'…');
+  try{const j=await api(ai?'/scan_batch_llm':'/scan_batch',{filenames:fns,lang:$('lang').value});
+    batch=j.results;
+    $('batchBody').innerHTML=batch.map((r,i)=>r.error?`<div class="card" style="margin-bottom:10px"><b>${esc(r.filename)}</b> — <span style="color:var(--red)">${esc(r.error)}</span></div>`:
+      `<div class="card" style="margin-bottom:10px" data-i="${i}"><div class="card-title">${esc(r.filename)} <span class="pill">${r.parser}</span></div>${fieldsHTML(r.structured,r.lang)}</div>`).join('');
+    $('batchModal').classList.add('open')}
+  catch(x){toast('Error: '+x.message)}
 }
+function batchRecords(){
+  return [...$('batchBody').querySelectorAll('[data-i]')].map(el=>{const r=batch[el.dataset.i];
+    return {filename:r.filename,raw:r.raw,lang:r.lang,structured:collect(el,r.lang)}});
+}
+async function saveBatch(){try{const j=await api('/save_batch',{records:batchRecords()});toast('Saved '+j.saved+' receipt(s)');closeM('batchModal')}catch(x){toast(x.message)}}
+async function exportBatch(){
+  const r=await fetch('/export_files',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':CSRF},body:JSON.stringify({records:batchRecords()})});
+  if(!r.ok)return toast('Export failed');
+  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='receipts_export.zip';a.click();
+}
+
+/* ── my records ── */
+function openDB(){$('dbModal').classList.add('open');loadDB()}
+async function loadDB(){
+  const lang=$('dbLang').value;
+  try{const rows=await api('/db_records?lang='+lang);
+    $('dbBody').innerHTML=`<table class="data-table"><thead><tr>${lang==='tur'?'<th>ID</th><th>Şirket</th><th>Tarih</th><th>KDV</th><th>Toplam</th>':'<th>ID</th><th>Company</th><th>Date</th><th>Tax</th><th>Total</th>'}<th></th></tr></thead><tbody>`+
+    (rows.map(r=>lang==='tur'?`<tr><td>${r.id}</td><td>${esc(r.sirket_adi)}</td><td>${esc(r.tarih)}</td><td>${r.toplam_kdv}</td><td>${r.toplam_tutar}</td><td><span style="color:var(--red);cursor:pointer" onclick="delRec(${r.id})">✕</span></td></tr>`
+      :`<tr><td>${r.id}</td><td>${esc(r.company_name)}</td><td>${esc(r.date)}</td><td>${r.tax}</td><td>${r.total}</td><td><span style="color:var(--red);cursor:pointer" onclick="delRec(${r.id})">✕</span></td></tr>`).join('')||'<tr><td colspan="6" style="text-align:center;color:var(--text-muted)">No saved receipts</td></tr>')+'</tbody></table>'}
+  catch(x){toast(x.message)}
+}
+async function delRec(id){if(!confirm('Delete record '+id+'?'))return;
+  try{await api('/delete_record',{id,lang:$('dbLang').value});loadDB()}catch(x){toast(x.message)}}
+
+renderFiles();
 </script>
-</body>
-</html>
+{% endblock %}

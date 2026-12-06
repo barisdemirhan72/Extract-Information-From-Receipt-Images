@@ -1,16 +1,22 @@
-
+"""OCR + parsing engine (Tesseract + regex + optional Groq LLM) with per-user DB helpers."""
 import pytesseract
 import os
 import cv2
 import re
 import json
-import sqlite3
 import numpy as np
+from models import get_db
 
-pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
+# Docker/Linux: tesseract is on PATH. On Windows set TESSERACT_CMD in env.
+_cmd = os.environ.get('TESSERACT_CMD')
+if _cmd:
+    pytesseract.pytesseract.tesseract_cmd = _cmd
+elif os.name == 'nt':
+    pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
 
-_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'receipts.db')
-
+# ═══════════════════════════════════════════════════════════════════════════════
+#  SHARED PREPROCESSING  (identical in both files — verbatim)
+# ═══════════════════════════════════════════════════════════════════════════════
 
 def _preprocess(img):
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -25,8 +31,19 @@ def _preprocess(img):
     return processed_img
 
 
+# ═══════════════════════════════════════════════════════════════════════════════
+#  ENGLISH PIPELINE — REGEX PARSER  (from ocr_eng.py — verbatim)
+# ═══════════════════════════════════════════════════════════════════════════════
+
 def parse_receipt_data(ocr_text):
-   
+    """
+    Regex-based English parser (legacy / fast path).
+    - Noise filter on company name (first line with >=3 letters)
+    - Optional qty, accepts comma/space as decimal separator
+    - Extended exclusion list (visa, emv, mastercard, amex, cash, change...)
+    - Tax: skips "Sub w/Tax" lines (sub not in lower_line check)
+    - Keeps highest value for total
+    """
     data = {
         "company_name": "Unknown",
         "date": None,
@@ -77,6 +94,7 @@ def parse_receipt_data(ocr_text):
 
 
 def read_image_eng(img_path: str, lang: str = 'eng'):
+    """English OCR — non-ASCII path safe (np.fromfile fix for Turkish Windows paths)."""
     try:
         img_array = np.fromfile(img_path, dtype=np.uint8)
         img = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
@@ -91,8 +109,19 @@ def read_image_eng(img_path: str, lang: str = 'eng'):
         return f"[ERROR] Processing failed: {str(e)}", None
 
 
-def parse_turkish_receipt_data(ocr_text):
+# ═══════════════════════════════════════════════════════════════════════════════
+#  TURKISH PIPELINE — REGEX PARSER  (from ocr_tr.py — verbatim)
+# ═══════════════════════════════════════════════════════════════════════════════
 
+def parse_turkish_receipt_data(ocr_text):
+    """
+    Regex-based Turkish parser (legacy / fast path).
+    - Noise-resistant: skips single-char lines, finds company name by >=3 uppercase Turkish letters
+    - VKN: strips spaces before 10-digit match
+    - Item regex: "TUHAFIYE 10 *185,00" pattern
+    - Prices: accepts spaces in decimals ("185 , 00")
+    - KDV and Toplam lines handle spaced decimals
+    """
     data = {
         "sirket_adi":   "Bilinmiyor",
         "vkn":          None,
@@ -173,116 +202,85 @@ def read_image_tur(img_path: str, lang: str = 'tur'):
         return f"[HATA] İşlem başarısız: {str(e)}", None
 
 
+# ═══════════════════════════════════════════════════════════════════════════════
+#  PUBLIC ROUTER — Tesseract OCR (unchanged)
+# ═══════════════════════════════════════════════════════════════════════════════
+
 def read_image(img_path: str, lang: str = 'eng'):
     """Route to correct pipeline: 'eng' -> ocr_eng, 'tur' -> ocr_tr."""
     if lang == 'tur':
         return read_image_tur(img_path, lang='tur')
     return read_image_eng(img_path, lang='eng')
 
-_GROQ_MODEL_ID = "llama-3.3-70b-versatile"
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  GROQ CLOUD LLM HYBRID PARSER  (key from GROQ_API_KEY env var ONLY)
+# ═══════════════════════════════════════════════════════════════════════════════
+_GROQ_MODEL_ID = os.environ.get('GROQ_MODEL', 'llama-3.3-70b-versatile')
 _groq_client = None
 
 _ENG_SCHEMA_EXAMPLE = {
-    "company_name": "Unknown",
-    "date": None,
+    "company_name": "Unknown", "date": None,
     "items": [{"qty": "1", "name": "ITEM NAME", "price": 0.0}],
-    "subtotal": 0.0,
-    "tax": 0.0,
-    "gratuity": 0.0,
-    "total": 0.0
+    "subtotal": 0.0, "tax": 0.0, "gratuity": 0.0, "total": 0.0
 }
-
 _TUR_SCHEMA_EXAMPLE = {
-    "sirket_adi": "Bilinmiyor",
-    "vkn": None,
-    "tarih": None,
-    "saat": None,
-    "fis_no": None,
+    "sirket_adi": "Bilinmiyor", "vkn": None, "tarih": None, "saat": None, "fis_no": None,
     "urunler": [{"ad": "URUN ADI", "kdv_oran": "10", "fiyat": 0.0}],
-    "toplam_kdv": 0.0,
-    "toplam_tutar": 0.0
+    "toplam_kdv": 0.0, "toplam_tutar": 0.0
 }
 
 
-def _build_prompt(raw_text: str, lang: str) -> str:
-    """Builds the instruction prompt sent to the Groq-hosted model."""
-    if lang == 'tur':
-        schema = json.dumps(_TUR_SCHEMA_EXAMPLE, ensure_ascii=False, indent=2)
-        return (
-            "Asagidaki metin, bir Tesseract OCR motorundan alinan ham bir Turk "
-            "fis/fatura ciktisidir. Bu metni analiz et ve SADECE asagidaki JSON "
-            "semasina UYGUN, GECERLI bir JSON nesnesi dondur. Aciklama, yorum "
-            "veya markdown kod bloklari EKLEME -- sadece JSON.\n\n"
-            f"JSON semasi (alan adlari ve tipleri AYNEN korunmali):\n{schema}\n\n"
-            "Kurallar:\n"
-            "- fiyat ve toplam alanlari sayi (float) olmali, virgul yerine nokta kullan.\n"
-            "- vkn 10 haneli bir sayidir, varsa yaz, yoksa null birak.\n"
-            "- tarih ve saat formatlarini OCR ciktisindaki gibi koru.\n"
-            "- urunler listesinde her urun icin ad, kdv_oran ve fiyat alanlarini doldur.\n"
-            "- OCR hatalarini (yanlis bosluk, kacik karakter vb.) makul sekilde duzelt.\n\n"
-            f"OCR METNI:\n---\n{raw_text}\n---\n\nJSON:"
-        )
-    else:
-        schema = json.dumps(_ENG_SCHEMA_EXAMPLE, ensure_ascii=False, indent=2)
-        return (
-            "The following text is raw output from a Tesseract OCR engine "
-            "scanning an English-language receipt. Analyze it and return "
-            "ONLY a single, VALID JSON object that matches the schema below. "
-            "Do NOT include explanations, comments, or markdown code fences -- "
-            "JSON only.\n\n"
-            f"JSON schema (field names and types must match exactly):\n{schema}\n\n"
-            "Rules:\n"
-            "- subtotal, tax, gratuity, total, and item prices must be numbers (floats).\n"
-            "- If a field cannot be found, use the default shown in the schema "
-            "(0.0 for numbers, null for missing text fields, [] for empty lists).\n"
-            "- For the 'total', prefer the largest 'total/amount due' style value.\n"
-            "- Fix obvious OCR artefacts (stray spaces in numbers, OCR'd commas "
-            "that should be decimal points, etc.) where reasonable.\n\n"
-            f"OCR TEXT:\n---\n{raw_text}\n---\n\nJSON:"
-        )
+def groq_available() -> bool:
+    return bool(os.environ.get('GROQ_API_KEY'))
 
 
 def _get_groq_client():
     global _groq_client
-
     if _groq_client is not None:
         return _groq_client
-
+    key = os.environ.get('GROQ_API_KEY')
+    if not key:
+        raise RuntimeError("GROQ_API_KEY is not set.")
     try:
         from groq import Groq
     except ImportError as e:
-        raise RuntimeError(
-            "The 'groq' package is not installed. Run: pip install groq\n"
-            f"Original error: {e}"
-        )
+        raise RuntimeError(f"'groq' package not installed: {e}")
+    _groq_client = Groq(api_key=key, timeout=30.0)
+    return _groq_client
 
-    api_key = os.environ.get("GROQ_API_KEY")
-    if not api_key:
-        raise RuntimeError(
-            "GROQ_API_KEY environment variable is not set. Get a free key at "
-            "https://console.groq.com/keys and set it, e.g.:\n"
-            "  Windows (cmd):        set GROQ_API_KEY=your_key_here\n"
-            "  Windows (PowerShell): $env:GROQ_API_KEY=\"your_key_here\"\n"
-            "  macOS/Linux:          export GROQ_API_KEY=your_key_here\n"
-            "Never hardcode the key directly in source files."
-        )
 
-    try:
-        _groq_client = Groq(api_key=api_key)
-        return _groq_client
-    except Exception as e:
-        raise RuntimeError(f"Failed to create Groq client: {e}")
+def _build_prompt(raw_text: str, lang: str) -> str:
+    if lang == 'tur':
+        schema = json.dumps(_TUR_SCHEMA_EXAMPLE, ensure_ascii=False, indent=2)
+        return (
+            "Asagidaki metin Tesseract OCR'dan alinan ham bir Turk fis/fatura ciktisidir. "
+            "SADECE asagidaki semaya uygun GECERLI bir JSON nesnesi dondur.\n\n"
+            f"JSON semasi:\n{schema}\n\n"
+            "Kurallar:\n- fiyat ve toplam alanlari sayi olmali (nokta ondalik).\n"
+            "- vkn 10 haneli sayidir, yoksa null.\n- tarih/saat formatini koru.\n"
+            "- OCR hatalarini makul sekilde duzelt; bilgi uydurma.\n\n"
+            f"OCR METNI:\n---\n{raw_text}\n---"
+        )
+    schema = json.dumps(_ENG_SCHEMA_EXAMPLE, ensure_ascii=False, indent=2)
+    return (
+        "The text below is raw Tesseract OCR output of an English receipt. "
+        "Return ONLY a single VALID JSON object matching the schema.\n\n"
+        f"JSON schema:\n{schema}\n\n"
+        "Rules:\n- subtotal, tax, gratuity, total and prices are numbers.\n"
+        "- Missing: 0.0 for numbers, null for text, [] for lists.\n"
+        "- total is the largest 'total / amount due' value.\n"
+        "- Fix obvious OCR artefacts but never invent data.\n\n"
+        f"OCR TEXT:\n---\n{raw_text}\n---"
+    )
 
 
 def _extract_json(text: str) -> dict:
-    # Strip markdown code fences if present
     text = re.sub(r'```(?:json)?', '', text).strip()
-
-    # Find the first { ... } block via brace counting (handles nested objects)
     start = text.find('{')
     if start == -1:
         raise ValueError("No JSON object found in model output.")
-
     depth = 0
     for i in range(start, len(text)):
         if text[i] == '{':
@@ -290,146 +288,127 @@ def _extract_json(text: str) -> dict:
         elif text[i] == '}':
             depth -= 1
             if depth == 0:
-                candidate = text[start:i + 1]
-                return json.loads(candidate)
-
+                return json.loads(text[start:i + 1])
     raise ValueError("Unbalanced JSON braces in model output.")
 
 
-def parse_with_llm(raw_text: str, lang: str = 'eng', max_new_tokens: int = 512) -> dict:
-    client = _get_groq_client()
-    prompt = _build_prompt(raw_text, lang)
-
+def _num(v):
     try:
-        completion = client.chat.completions.create(
-            model=_GROQ_MODEL_ID,
-            messages=[
-                {"role": "system", "content": "You are a precise data-extraction "
-                                               "assistant that responds with JSON only."},
-                {"role": "user", "content": prompt},
-            ],
-            temperature=0,
-            max_tokens=max_new_tokens,
-        )
-    except Exception as e:
-        raise RuntimeError(f"Groq API request failed: {e}")
+        return float(str(v).replace(',', '.').replace(' ', ''))
+    except (TypeError, ValueError):
+        return 0.0
 
-    output_text = completion.choices[0].message.content or ""
-    parsed = _extract_json(output_text)
 
-    # Defensive normalization: make sure all expected keys exist, falling
-    # back to schema defaults for anything the model omitted.
+def _normalize(parsed: dict, lang: str) -> dict:
     template = _TUR_SCHEMA_EXAMPLE if lang == 'tur' else _ENG_SCHEMA_EXAMPLE
+    out = {}
     for key, default in template.items():
-        if key not in parsed:
-            parsed[key] = [] if isinstance(default, list) else default
+        out[key] = parsed.get(key, [] if isinstance(default, list) else default)
+    if lang == 'tur':
+        out['toplam_kdv'] = _num(out['toplam_kdv']); out['toplam_tutar'] = _num(out['toplam_tutar'])
+        out['urunler'] = [{"ad": str(i.get('ad', '')), "kdv_oran": str(i.get('kdv_oran', '')),
+                           "fiyat": _num(i.get('fiyat'))} for i in out['urunler'] if isinstance(i, dict)]
+    else:
+        for k in ('subtotal', 'tax', 'gratuity', 'total'):
+            out[k] = _num(out[k])
+        out['items'] = [{"qty": str(i.get('qty', '1')), "name": str(i.get('name', '')),
+                         "price": _num(i.get('price'))} for i in out['items'] if isinstance(i, dict)]
+    return out
 
-    return parsed
+
+def parse_with_llm(raw_text: str, lang: str = 'eng') -> dict:
+    client = _get_groq_client()
+    resp = client.chat.completions.create(
+        model=_GROQ_MODEL_ID,
+        messages=[
+            {"role": "system", "content": "You convert OCR receipt text into strict JSON. Output JSON only."},
+            {"role": "user", "content": _build_prompt(raw_text[:8000], lang)},
+        ],
+        temperature=0,
+        max_tokens=1024,
+        response_format={"type": "json_object"},
+    )
+    return _normalize(_extract_json(resp.choices[0].message.content), lang)
 
 
 def read_image_with_llm(img_path: str, lang: str = 'eng'):
-   
-    raw_text, _regex_structured = read_image(img_path, lang=lang)
-
-    if _regex_structured is None:
-        # OCR itself failed -- nothing for the LLM to work with either.
+    """OCR + Groq parsing. Returns (raw_text, structured, used_llm)."""
+    raw_text, regex_structured = read_image(img_path, lang=lang)
+    if regex_structured is None:
         return raw_text, None, False
-
     try:
-        llm_structured = parse_with_llm(raw_text, lang=lang)
-        return raw_text, llm_structured, True
-    except (RuntimeError, ValueError, Exception) as e:
-        print(f"[WARN] LLM parsing failed, falling back to regex: {e}")
-        return raw_text, _regex_structured, False
+        return raw_text, parse_with_llm(raw_text, lang), True
+    except Exception as e:
+        print(f"[WARN] LLM parsing failed, using regex: {type(e).__name__}: {e}")
+        return raw_text, regex_structured, False
 
 
 def reparse_text_with_llm(raw_text: str, lang: str = 'eng'):
-    
     try:
-        return parse_with_llm(raw_text, lang=lang), True
-    except (RuntimeError, ValueError, Exception) as e:
-        print(f"[WARN] LLM re-parse failed, falling back to regex: {e}")
+        return parse_with_llm(raw_text, lang), True
+    except Exception as e:
+        print(f"[WARN] LLM re-parse failed, using regex: {type(e).__name__}: {e}")
         if lang == 'tur':
             return parse_turkish_receipt_data(raw_text), False
         return parse_receipt_data(raw_text), False
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-#  DATABASE
+#  USER-SCOPED DATABASE ACCESS
 # ═══════════════════════════════════════════════════════════════════════════════
-
-def init_db():
-    """Create receipts_eng and receipts_tr tables if they don't exist."""
-    conn   = sqlite3.connect(_DB_PATH)
-    cursor = conn.cursor()
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS receipts_eng (
-            id             INTEGER PRIMARY KEY AUTOINCREMENT,
-            company_name   TEXT,
-            date           TEXT,
-            items          TEXT,
-            subtotal       REAL,
-            tax            REAL,
-            gratuity       REAL,
-            total          REAL,
-            saved_datetime TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    ''')
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS receipts_tr (
-            id             INTEGER PRIMARY KEY AUTOINCREMENT,
-            sirket_adi     TEXT,
-            vkn            TEXT,
-            tarih          TEXT,
-            saat           TEXT,
-            fis_no         TEXT,
-            urunler        TEXT,
-            toplam_kdv     REAL,
-            toplam_tutar   REAL,
-            raw_text       TEXT,
-            kayit_tarihi   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    ''')
-    conn.commit()
-    conn.close()
+def _f(v):
+    return _num(v)
 
 
-def save_to_db(data: dict, lang: str = 'eng', raw_text: str = ''):
-    """Save to receipts_eng or receipts_tr based on language."""
-    conn   = sqlite3.connect(_DB_PATH)
-    cursor = conn.cursor()
-    if lang == 'tur':
-        cursor.execute('''
-            INSERT INTO receipts_tr
-                (sirket_adi, vkn, tarih, saat, fis_no, urunler, toplam_kdv, toplam_tutar, raw_text)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (
-            data.get("sirket_adi",   "Bilinmiyor"),
-            data.get("vkn"),
-            data.get("tarih"),
-            data.get("saat"),
-            data.get("fis_no"),
-            json.dumps(data.get("urunler", []), ensure_ascii=False),
-            data.get("toplam_kdv",   0.0),
-            data.get("toplam_tutar", 0.0),
-            raw_text
-        ))
-        print("[BİLGİ] Fiş veritabanına kaydedildi.")
-    else:
-        cursor.execute('''
-            INSERT INTO receipts_eng
-                (company_name, date, items, subtotal, tax, gratuity, total)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-        ''', (
-            data.get("company_name", "Unknown"),
-            data.get("date"),
-            json.dumps(data.get("items", []), ensure_ascii=False),
-            data.get("subtotal", 0.0),
-            data.get("tax",      0.0),
-            data.get("gratuity", 0.0),
-            data.get("total",    0.0)
-        ))
-        print("[INFO] Receipt saved to database.")
+def save_to_db(data: dict, user_id: int, lang: str = 'eng', raw_text: str = ''):
+    conn = get_db()
+    try:
+        if lang == 'tur':
+            conn.execute('''INSERT INTO receipts_tr
+                (user_id, sirket_adi, vkn, tarih, saat, fis_no, urunler, toplam_kdv, toplam_tutar, raw_text)
+                VALUES (?,?,?,?,?,?,?,?,?,?)''', (
+                user_id, data.get("sirket_adi", "Bilinmiyor"), data.get("vkn"), data.get("tarih"),
+                data.get("saat"), data.get("fis_no"),
+                json.dumps(data.get("urunler", []), ensure_ascii=False),
+                _f(data.get("toplam_kdv")), _f(data.get("toplam_tutar")), raw_text))
+        else:
+            conn.execute('''INSERT INTO receipts_eng
+                (user_id, company_name, date, items, subtotal, tax, gratuity, total, raw_text)
+                VALUES (?,?,?,?,?,?,?,?,?)''', (
+                user_id, data.get("company_name", "Unknown"), data.get("date"),
+                json.dumps(data.get("items", []), ensure_ascii=False),
+                _f(data.get("subtotal")), _f(data.get("tax")), _f(data.get("gratuity")),
+                _f(data.get("total")), raw_text))
+        conn.commit()
+    finally:
+        conn.close()
 
-    conn.commit()
-    conn.close()
+
+def get_records(user_id: int, lang: str = 'eng'):
+    table, order, key = (('receipts_tr', 'kayit_tarihi', 'urunler') if lang == 'tur'
+                         else ('receipts_eng', 'saved_datetime', 'items'))
+    conn = get_db()
+    try:
+        rows = conn.execute(f'SELECT * FROM {table} WHERE user_id=? ORDER BY {order} DESC', (user_id,)).fetchall()
+    finally:
+        conn.close()
+    out = []
+    for row in rows:
+        r = dict(row)
+        try:
+            r[key] = json.loads(r[key]) if r.get(key) else []
+        except Exception:
+            r[key] = []
+        out.append(r)
+    return out
+
+
+def delete_record(record_id, user_id: int, lang: str = 'eng') -> bool:
+    table = 'receipts_tr' if lang == 'tur' else 'receipts_eng'
+    conn = get_db()
+    try:
+        cur = conn.execute(f'DELETE FROM {table} WHERE id=? AND user_id=?', (record_id, user_id))
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()

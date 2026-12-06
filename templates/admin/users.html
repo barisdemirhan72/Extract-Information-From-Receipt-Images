@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Users — Admin{% endblock %}
+{% block content %}
+<div class="content">
+  <h1 class="page-title">🛡 Admin Panel</h1>
+  {% set active = 'users' %}
+  {% include "admin/_nav.html" %}
+  <form class="search-bar" method="get" action="/admin/users">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search by email or name…">
+    <button class="btn" type="submit">Search</button>
+  </form>
+  <div class="card" style="overflow-x:auto">
+    <table class="data-table">
+      <thead><tr><th>ID</th><th>User</th><th>Role</th><th>Status</th><th>Receipts</th><th>Last login</th><th>Joined</th><th>Actions</th></tr></thead>
+      <tbody>
+      {% for u in users %}
+        <tr>
+          <td class="col-id">{{ u.id }}</td>
+          <td>{{ u.display_name }}<div style="font-size:11px;color:var(--text-muted)">{{ u.email }}</div></td>
+          <td><span class="badge {{ 'badge-admin' if u.role=='admin' else 'badge-user' }}">{{ u.role|upper }}</span></td>
+          <td><span class="badge {{ 'badge-banned' if u.is_banned else 'badge-active' }}">{{ 'BANNED' if u.is_banned else 'ACTIVE' }}</span></td>
+          <td class="col-id">{{ u.receipt_count }}</td>
+          <td style="font-size:11px">{{ u.last_login or '—' }}</td>
+          <td style="font-size:11px">{{ u.created_at }}</td>
+          <td style="white-space:nowrap">
+            {% if u.id != current_user.id %}
+            <form class="inline" method="post" action="/admin/users/{{ u.id }}/ban">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-secondary btn-sm" type="submit">{{ 'Unban' if u.is_banned else 'Ban' }}</button></form>
+            <form class="inline" method="post" action="/admin/users/{{ u.id }}/role"
+                  onsubmit="return confirm('Change role for {{ u.email|e }}?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-secondary btn-sm" type="submit">{{ 'Demote' if u.role=='admin' else 'Make admin' }}</button></form>
+            <form class="inline" method="post" action="/admin/users/{{ u.id }}/delete"
+                  onsubmit="return confirm('Permanently delete {{ u.email|e }} and ALL their receipts and files?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-danger btn-sm" type="submit">Delete</button></form>
+            {% else %}<span style="color:var(--text-muted);font-size:11px">(you)</span>{% endif %}
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="8" style="text-align:center;color:var(--text-muted)">No users found</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

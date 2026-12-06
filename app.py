@@ -1,426 +1,354 @@
-from flask import Flask, render_template, request, jsonify, send_file, send_from_directory
-import os, json, sqlite3, io, zipfile, datetime
+import os
+import io
+import json
+import zipfile
+import datetime
+from flask import (Flask, render_template, request, jsonify, send_file,
+                   send_from_directory, redirect, url_for, abort)
+from flask_login import login_required, current_user
+from werkzeug.utils import secure_filename
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+from extensions import login_manager, csrf, limiter
+from models import init_db, User, log_activity
+import ocr_engine as ocr
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+ALLOWED_EXT = {'png', 'jpg', 'jpeg'}
+MAGIC = (b'\x89PNG\r\n\x1a\n', b'\xff\xd8\xff')   # PNG / JPEG signatures
 
 try:
-    import ocr_engine as ocr
-    OCR_AVAILABLE = True
-except ImportError as _e:
-    print("[WARN] ocr_engine import failed:", _e)
-    OCR_AVAILABLE = False
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
-app = Flask(__name__)
+def create_app():
+    app = Flask(__name__)
 
-BASE_DIR      = os.path.dirname(os.path.abspath(__file__))
-UPLOAD_FOLDER = os.path.join(BASE_DIR, 'uploads')
-EXPORT_FOLDER = os.path.join(BASE_DIR, 'exports')
-DB_PATH       = os.path.join(BASE_DIR, 'receipts.db')
-
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-os.makedirs(EXPORT_FOLDER, exist_ok=True)
-app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
-
-ALLOWED = {'png', 'jpg', 'jpeg'}
-
-# ── helpers ───────────────────────────────────────────────────────────────────
-def allowed(f): return '.' in f and f.rsplit('.', 1)[1].lower() in ALLOWED
-def get_db():
-    c = sqlite3.connect(DB_PATH); c.row_factory = sqlite3.Row; return c
-def list_uploads():
-    return sorted(f for f in os.listdir(UPLOAD_FOLDER) if f.lower().endswith(('png','jpg','jpeg')))
-
-# ── DB init ───────────────────────────────────────────────────────────────────
-if OCR_AVAILABLE:
-    ocr.init_db()
-else:
-    conn = get_db()
-    conn.executescript('''
-        CREATE TABLE IF NOT EXISTS receipts_eng (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            company_name TEXT, date TEXT, items TEXT,
-            subtotal REAL, tax REAL, gratuity REAL, total REAL,
-            saved_datetime TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
-        CREATE TABLE IF NOT EXISTS receipts_tr (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            sirket_adi TEXT, vkn TEXT, tarih TEXT, saat TEXT, fis_no TEXT,
-            urunler TEXT, toplam_kdv REAL, toplam_tutar REAL, raw_text TEXT,
-            kayit_tarihi TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
-    ''')
-    conn.commit(); conn.close()
-
-#  PAGES
-@app.route('/')
-def index():
-    return render_template('index.html', uploads=list_uploads(), ocr_available=OCR_AVAILABLE)
-
-#  FILE MANAGEMENT
-@app.route('/upload', methods=['POST'])
-def upload_receipt():
-    files = request.files.getlist('file')
-    saved = []
-    for file in files:
-        if file and allowed(file.filename):
-            path = os.path.join(UPLOAD_FOLDER, file.filename)
-            file.save(path)
-            saved.append(file.filename)
-    if saved:
-        return jsonify({'success': True, 'saved': saved, 'uploads': list_uploads()})
-    return jsonify({'error': 'No valid files'}), 400
-
-@app.route('/delete', methods=['POST'])
-def delete_receipt():
-    fn = (request.get_json() or {}).get('filename')
-    if not fn: return jsonify({'error': 'No filename'}), 400
-    path = os.path.join(UPLOAD_FOLDER, fn)
-    if os.path.exists(path):
-        os.remove(path)
-        return jsonify({'success': True, 'uploads': list_uploads()})
-    return jsonify({'error': 'Not found'}), 404
-
-@app.route('/uploads/<filename>')
-def serve_upload(filename):
-    return send_from_directory(UPLOAD_FOLDER, filename)
-
-#  OCR
-@app.route('/scan', methods=['POST'])
-def scan_receipt():
-    """Single receipt scan using the regex parser (fast path, default)."""
-    data     = request.get_json() or {}
-    filename = data.get('filename')
-    lang     = data.get('lang', 'eng')
-    if not filename: return jsonify({'error': 'No filename'}), 400
-    path = os.path.join(UPLOAD_FOLDER, filename)
-    if not os.path.exists(path): return jsonify({'error': 'File not found'}), 404
-    if not OCR_AVAILABLE:        return jsonify({'error': 'OCR engine unavailable'}), 500
-
-    raw, structured = ocr.read_image(path, lang=lang)
-    if structured is None: return jsonify({'error': raw}), 500
-    return jsonify({'success': True, 'raw': raw, 'structured': structured, 'lang': lang, 'parser': 'regex'})
-
-
-@app.route('/scan_batch', methods=['POST'])
-def scan_batch():
-    """
-    Scan all selected filenames in one call using the regex parser.
-    Returns a list of results: [{filename, raw, structured, lang, error?}]
-    """
-    data      = request.get_json() or {}
-    filenames = data.get('filenames', [])
-    lang      = data.get('lang', 'eng')
-    if not filenames: return jsonify({'error': 'No filenames provided'}), 400
-    if not OCR_AVAILABLE: return jsonify({'error': 'OCR engine unavailable'}), 500
-
-    results = []
-    for fn in filenames:
-        path = os.path.join(UPLOAD_FOLDER, fn)
-        if not os.path.exists(path):
-            results.append({'filename': fn, 'error': 'File not found'})
-            continue
-        raw, structured = ocr.read_image(path, lang=lang)
-        if structured is None:
-            results.append({'filename': fn, 'error': raw})
+    secret = os.environ.get('SECRET_KEY')
+    if not secret:
+        if os.environ.get('FLASK_ENV') == 'development':
+            secret = 'dev-only-insecure-key'
         else:
-            results.append({'filename': fn, 'raw': raw, 'structured': structured, 'lang': lang, 'parser': 'regex'})
-    return jsonify({'success': True, 'results': results})
+            raise RuntimeError('SECRET_KEY environment variable is required. '
+                               'Generate one: python -c "import secrets;print(secrets.token_hex(32))"')
+    app.config.update(
+        SECRET_KEY=secret,
+        MAX_CONTENT_LENGTH=16 * 1024 * 1024,
+        UPLOAD_FOLDER=os.environ.get('UPLOAD_FOLDER', os.path.join(BASE_DIR, 'uploads')),
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE='Lax',
+        SESSION_COOKIE_SECURE=os.environ.get('COOKIE_SECURE', '0') == '1',
+        REMEMBER_COOKIE_HTTPONLY=True,
+        REMEMBER_COOKIE_SECURE=os.environ.get('COOKIE_SECURE', '0') == '1',
+        PERMANENT_SESSION_LIFETIME=datetime.timedelta(days=14),
+    )
+    os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 
+    if os.environ.get('BEHIND_PROXY', '0') == '1':      # Nginx in front
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
-@app.route('/scan_llm', methods=['POST'])
-def scan_receipt_llm():
-    """
-    Single receipt scan: Tesseract OCR (unchanged) + Qwen2-VL-2B-Instruct
-    parsing instead of regex. Falls back to regex automatically.
-    """
-    data     = request.get_json() or {}
-    filename = data.get('filename')
-    lang     = data.get('lang', 'eng')
-    if not filename: return jsonify({'error': 'No filename'}), 400
-    path = os.path.join(UPLOAD_FOLDER, filename)
-    if not os.path.exists(path): return jsonify({'error': 'File not found'}), 404
-    if not OCR_AVAILABLE:        return jsonify({'error': 'OCR engine unavailable'}), 500
+    csrf.init_app(app)
+    limiter.init_app(app)
+    login_manager.init_app(app)
+    login_manager.login_view = 'auth.login'
 
-    raw, structured, used_llm = ocr.read_image_with_llm(path, lang=lang)
-    if structured is None:
-        return jsonify({'error': raw}), 500
-
-    return jsonify({
-        'success': True,
-        'raw': raw,
-        'structured': structured,
-        'lang': lang,
-        'parser': 'llm' if used_llm else 'regex_fallback'
-    })
-
-
-@app.route('/scan_batch_llm', methods=['POST'])
-def scan_batch_llm():
-    """Batch version of /scan_llm. Same fallback behaviour per-file."""
-    data      = request.get_json() or {}
-    filenames = data.get('filenames', [])
-    lang      = data.get('lang', 'eng')
-    if not filenames: return jsonify({'error': 'No filenames provided'}), 400
-    if not OCR_AVAILABLE: return jsonify({'error': 'OCR engine unavailable'}), 500
-
-    results = []
-    for fn in filenames:
-        path = os.path.join(UPLOAD_FOLDER, fn)
-        if not os.path.exists(path):
-            results.append({'filename': fn, 'error': 'File not found'})
-            continue
-        raw, structured, used_llm = ocr.read_image_with_llm(path, lang=lang)
-        if structured is None:
-            results.append({'filename': fn, 'error': raw})
-        else:
-            results.append({
-                'filename': fn, 'raw': raw, 'structured': structured, 'lang': lang,
-                'parser': 'llm' if used_llm else 'regex_fallback'
-            })
-    return jsonify({'success': True, 'results': results})
-
-
-@app.route('/reparse_llm', methods=['POST'])
-def reparse_llm():
-    """
-    Re-run ONLY the parsing step with Qwen2-VL-2B-Instruct on raw text the
-    user already has (e.g. text edited in the Raw OCR Text box). No OCR is
-    performed here -- this lets a user fix obvious OCR typos in the raw text
-    box and then ask the LLM to re-extract fields from the corrected text,
-    which is the main "easier editing" workflow requested.
-    """
-    data     = request.get_json() or {}
-    raw_text = data.get('raw', '')
-    lang     = data.get('lang', 'eng')
-    if not raw_text.strip(): return jsonify({'error': 'No raw text provided'}), 400
-    if not OCR_AVAILABLE:     return jsonify({'error': 'OCR engine unavailable'}), 500
-
-    structured, used_llm = ocr.reparse_text_with_llm(raw_text, lang=lang)
-    return jsonify({
-        'success': True,
-        'structured': structured,
-        'lang': lang,
-        'parser': 'llm' if used_llm else 'regex_fallback'
-    })
-
-
-@app.route('/reparse_regex', methods=['POST'])
-def reparse_regex():
-    """
-    Re-run ONLY the regex parser on raw text the user already has. Useful
-    as the 'undo'/compare counterpart to /reparse_llm.
-    """
-    data     = request.get_json() or {}
-    raw_text = data.get('raw', '')
-    lang     = data.get('lang', 'eng')
-    if not raw_text.strip(): return jsonify({'error': 'No raw text provided'}), 400
-    if not OCR_AVAILABLE:     return jsonify({'error': 'OCR engine unavailable'}), 500
-
-    if lang == 'tur':
-        structured = ocr.parse_turkish_receipt_data(raw_text)
-    else:
-        structured = ocr.parse_receipt_data(raw_text)
-
-    return jsonify({'success': True, 'structured': structured, 'lang': lang, 'parser': 'regex'})
-
-
-#  DATABASE  (English + Turkish) — unchanged
-
-@app.route('/save_to_db', methods=['POST'])
-def save_to_db_route():
-    data       = request.get_json() or {}
-    structured = data.get('structured')
-    lang       = data.get('lang', 'eng')
-    raw        = data.get('raw', '')
-    if not structured: return jsonify({'error': 'No structured data'}), 400
-    try:
-        if OCR_AVAILABLE:
-            ocr.save_to_db(structured, lang=lang, raw_text=raw)
-        else:
-            _manual_save(structured, lang, raw)
-        return jsonify({'success': True})
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
-
-
-@app.route('/save_batch', methods=['POST'])
-def save_batch():
-    """Save multiple edited receipts to DB in one call."""
-    data    = request.get_json() or {}
-    records = data.get('records', [])   # [{structured, lang, raw}, ...]
-    if not records: return jsonify({'error': 'No records'}), 400
-    saved = 0
-    errors = []
-    for rec in records:
+    @login_manager.user_loader
+    def load_user(uid):
         try:
-            if OCR_AVAILABLE:
-                ocr.save_to_db(rec.get('structured', {}),
-                               lang=rec.get('lang', 'eng'),
-                               raw_text=rec.get('raw', ''))
-            else:
-                _manual_save(rec.get('structured', {}), rec.get('lang', 'eng'), rec.get('raw', ''))
-            saved += 1
-        except Exception as e:
-            errors.append(str(e))
-    return jsonify({'success': True, 'saved': saved, 'errors': errors})
+            return User.get_by_id(int(uid))
+        except (TypeError, ValueError):
+            return None
 
+    from auth import auth_bp
+    from admin import admin_bp
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(admin_bp)
+    init_db()
 
-def _manual_save(structured, lang, raw):
-    conn = get_db()
-    if lang == 'tur':
-        conn.execute('''INSERT INTO receipts_tr
-            (sirket_adi,vkn,tarih,saat,fis_no,urunler,toplam_kdv,toplam_tutar,raw_text)
-            VALUES(?,?,?,?,?,?,?,?,?)''', (
-            structured.get('sirket_adi','Bilinmiyor'),
-            structured.get('vkn'), structured.get('tarih'), structured.get('saat'),
-            structured.get('fis_no'),
-            json.dumps(structured.get('urunler',[]), ensure_ascii=False),
-            structured.get('toplam_kdv',0.0), structured.get('toplam_tutar',0.0), raw))
-    else:
-        conn.execute('''INSERT INTO receipts_eng
-            (company_name,date,items,subtotal,tax,gratuity,total)
-            VALUES(?,?,?,?,?,?,?)''', (
-            structured.get('company_name','Unknown'), structured.get('date'),
-            json.dumps(structured.get('items',[]), ensure_ascii=False),
-            structured.get('subtotal',0.0), structured.get('tax',0.0),
-            structured.get('gratuity',0.0), structured.get('total',0.0)))
-    conn.commit(); conn.close()
+    @app.after_request
+    def security_headers(resp):
+        resp.headers.setdefault('X-Content-Type-Options', 'nosniff')
+        resp.headers.setdefault('X-Frame-Options', 'DENY')
+        resp.headers.setdefault('Referrer-Policy', 'same-origin')
+        return resp
 
+    @app.errorhandler(403)
+    def forbidden(e):
+        return render_template('error.html', code=403, msg='You do not have access to this page.'), 403
 
-@app.route('/db_records')
-def db_records():
-    lang = request.args.get('lang', 'eng')
-    try:
-        conn = get_db()
-        if lang == 'tur':
-            rows = conn.execute('SELECT * FROM receipts_tr ORDER BY kayit_tarihi DESC').fetchall()
+    @app.errorhandler(404)
+    def notfound(e):
+        return render_template('error.html', code=404, msg='Page not found.'), 404
+
+    @app.errorhandler(413)
+    def toolarge(e):
+        return jsonify({'error': 'File too large (max 16 MB).'}), 413
+
+    @app.errorhandler(429)
+    def ratelimited(e):
+        if request.path.startswith('/auth/'):
+            return render_template('error.html', code=429, msg='Too many attempts. Please wait a moment.'), 429
+        return jsonify({'error': 'Too many requests. Slow down.'}), 429
+
+    # ── helpers ──────────────────────────────────────────────────────────
+    def user_dir():
+        d = os.path.join(app.config['UPLOAD_FOLDER'], str(current_user.id))
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def list_uploads():
+        return sorted(f for f in os.listdir(user_dir()) if f.lower().endswith(('png', 'jpg', 'jpeg')))
+
+    def safe_path(fn):
+        fn = secure_filename(fn or '')
+        if not fn:
+            return None
+        p = os.path.join(user_dir(), fn)
+        return p if os.path.isfile(p) else None
+
+    def ip():
+        return request.remote_addr or ''
+
+    # ── pages ────────────────────────────────────────────────────────────
+    @app.route('/healthz')
+    @limiter.exempt
+    def healthz():
+        return jsonify({'status': 'ok'})
+
+    @app.route('/')
+    @login_required
+    def index():
+        return render_template('index.html', uploads=list_uploads(), llm_enabled=ocr.groq_available())
+
+    # ── files ────────────────────────────────────────────────────────────
+    @app.route('/upload', methods=['POST'])
+    @login_required
+    def upload_receipt():
+        saved = []
+        for f in request.files.getlist('file'):
+            name = secure_filename(f.filename or '')
+            if not name or name.rsplit('.', 1)[-1].lower() not in ALLOWED_EXT:
+                continue
+            head = f.stream.read(8); f.stream.seek(0)
+            if not any(head.startswith(m) for m in MAGIC):
+                continue
+            base, ext = os.path.splitext(name)
+            target, n = os.path.join(user_dir(), name), 1
+            while os.path.exists(target):
+                target = os.path.join(user_dir(), f'{base}_{n}{ext}'); n += 1
+            f.save(target)
+            saved.append(os.path.basename(target))
+        if not saved:
+            return jsonify({'error': 'No valid PNG/JPG files'}), 400
+        log_activity(current_user.id, 'upload', f'{len(saved)} file(s)', ip())
+        return jsonify({'success': True, 'saved': saved, 'uploads': list_uploads()})
+
+    @app.route('/delete', methods=['POST'])
+    @login_required
+    def delete_receipt():
+        p = safe_path((request.get_json(silent=True) or {}).get('filename'))
+        if not p:
+            return jsonify({'error': 'Not found'}), 404
+        os.remove(p)
+        return jsonify({'success': True, 'uploads': list_uploads()})
+
+    @app.route('/uploads/<filename>')
+    @login_required
+    def serve_upload(filename):
+        return send_from_directory(user_dir(), secure_filename(filename))
+
+    # ── scanning ─────────────────────────────────────────────────────────
+    def _lang(d):
+        return 'tur' if d.get('lang') == 'tur' else 'eng'
+
+    def _scan_one(fn, lang, use_llm):
+        p = safe_path(fn)
+        if not p:
+            return {'filename': fn, 'error': 'File not found'}
+        if use_llm:
+            raw, st, used = ocr.read_image_with_llm(p, lang=lang)
+            parser = 'llm' if used else 'regex_fallback'
         else:
-            rows = conn.execute('SELECT * FROM receipts_eng ORDER BY saved_datetime DESC').fetchall()
-        conn.close()
-        result = []
-        for row in rows:
-            r = dict(row)
-            key = 'urunler' if lang == 'tur' else 'items'
-            try:
-                r[key] = json.loads(r[key]) if r.get(key) else []
-            except Exception:
-                r[key] = []
-            result.append(r)
-        return jsonify(result)
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+            raw, st = ocr.read_image(p, lang=lang)
+            parser = 'regex'
+        if st is None:
+            return {'filename': fn, 'error': raw}
+        return {'filename': fn, 'raw': raw, 'structured': st, 'lang': lang, 'parser': parser}
 
+    def _single(use_llm):
+        d = request.get_json(silent=True) or {}
+        if not d.get('filename'):
+            return jsonify({'error': 'No filename'}), 400
+        r = _scan_one(d['filename'], _lang(d), use_llm)
+        if 'error' in r:
+            return jsonify(r), 404 if r['error'] == 'File not found' else 500
+        log_activity(current_user.id, 'scan_llm' if use_llm else 'scan', d['filename'], ip())
+        return jsonify({'success': True, **r})
 
-@app.route('/delete_record', methods=['POST'])
-def delete_record():
-    data      = request.get_json() or {}
-    record_id = data.get('id')
-    lang      = data.get('lang', 'eng')
-    if not record_id: return jsonify({'error': 'No ID'}), 400
-    try:
-        conn  = get_db()
-        table = 'receipts_tr' if lang == 'tur' else 'receipts_eng'
-        conn.execute(f'DELETE FROM {table} WHERE id=?', (record_id,))
-        conn.commit(); conn.close()
+    def _batch(use_llm):
+        d = request.get_json(silent=True) or {}
+        fns = d.get('filenames', [])
+        if not fns or not isinstance(fns, list):
+            return jsonify({'error': 'No filenames provided'}), 400
+        fns = fns[:30]
+        results = [_scan_one(fn, _lang(d), use_llm) for fn in fns]
+        log_activity(current_user.id, 'scan_batch_llm' if use_llm else 'scan_batch', f'{len(fns)} file(s)', ip())
+        return jsonify({'success': True, 'results': results})
+
+    @app.route('/scan', methods=['POST'])
+    @login_required
+    @limiter.limit('30 per minute')
+    def scan_receipt():
+        return _single(False)
+
+    @app.route('/scan_llm', methods=['POST'])
+    @login_required
+    @limiter.limit('20 per minute')
+    def scan_receipt_llm():
+        return _single(True)
+
+    @app.route('/scan_batch', methods=['POST'])
+    @login_required
+    @limiter.limit('6 per minute')
+    def scan_batch():
+        return _batch(False)
+
+    @app.route('/scan_batch_llm', methods=['POST'])
+    @login_required
+    @limiter.limit('4 per minute')
+    def scan_batch_llm():
+        return _batch(True)
+
+    @app.route('/reparse_llm', methods=['POST'])
+    @login_required
+    @limiter.limit('20 per minute')
+    def reparse_llm():
+        d = request.get_json(silent=True) or {}
+        raw = d.get('raw', '')
+        if not raw.strip():
+            return jsonify({'error': 'No raw text provided'}), 400
+        st, used = ocr.reparse_text_with_llm(raw, _lang(d))
+        return jsonify({'success': True, 'structured': st, 'lang': _lang(d),
+                        'parser': 'llm' if used else 'regex_fallback'})
+
+    @app.route('/reparse_regex', methods=['POST'])
+    @login_required
+    def reparse_regex():
+        d = request.get_json(silent=True) or {}
+        raw = d.get('raw', '')
+        if not raw.strip():
+            return jsonify({'error': 'No raw text provided'}), 400
+        lang = _lang(d)
+        st = ocr.parse_turkish_receipt_data(raw) if lang == 'tur' else ocr.parse_receipt_data(raw)
+        return jsonify({'success': True, 'structured': st, 'lang': lang, 'parser': 'regex'})
+
+    # ── database (always scoped to current user) ─────────────────────────
+    @app.route('/save_to_db', methods=['POST'])
+    @login_required
+    def save_to_db_route():
+        d = request.get_json(silent=True) or {}
+        if not d.get('structured'):
+            return jsonify({'error': 'No structured data'}), 400
+        ocr.save_to_db(d['structured'], current_user.id, _lang(d), d.get('raw', ''))
+        log_activity(current_user.id, 'save_receipt', _lang(d), ip())
         return jsonify({'success': True})
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
 
-#  EXPORT — save raw + json files separately, or download as zip
+    @app.route('/save_batch', methods=['POST'])
+    @login_required
+    def save_batch():
+        recs = (request.get_json(silent=True) or {}).get('records', [])
+        if not recs:
+            return jsonify({'error': 'No records'}), 400
+        saved, errors = 0, []
+        for r in recs[:100]:
+            try:
+                ocr.save_to_db(r.get('structured', {}), current_user.id, _lang(r), r.get('raw', ''))
+                saved += 1
+            except Exception as e:
+                errors.append(str(e))
+        log_activity(current_user.id, 'save_receipt', f'batch {saved}', ip())
+        return jsonify({'success': True, 'saved': saved, 'errors': errors})
 
-@app.route('/export_files', methods=['POST'])
-def export_files():
-    data    = request.get_json() or {}
-    records = data.get('records', [])   # [{filename, raw, structured}]
-    if not records: return jsonify({'error': 'No records to export'}), 400
+    @app.route('/db_records')
+    @login_required
+    def db_records():
+        return jsonify(ocr.get_records(current_user.id, 'tur' if request.args.get('lang') == 'tur' else 'eng'))
 
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
-        for rec in records:
-            base = os.path.splitext(rec.get('filename', 'receipt'))[0]
-            raw  = rec.get('raw', '')
-            struc = rec.get('structured', {})
-            zf.writestr(f"{base}_raw.txt",  raw)
-            zf.writestr(f"{base}_data.json", json.dumps(struc, indent=4, ensure_ascii=False))
-    buf.seek(0)
-    ts = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
-    return send_file(buf, as_attachment=True,
-                     download_name=f'receipts_export_{ts}.zip',
-                     mimetype='application/zip')
+    @app.route('/delete_record', methods=['POST'])
+    @login_required
+    def delete_record():
+        d = request.get_json(silent=True) or {}
+        if not d.get('id'):
+            return jsonify({'error': 'No ID'}), 400
+        if not ocr.delete_record(d['id'], current_user.id, _lang(d)):
+            return jsonify({'error': 'Not found'}), 404
+        log_activity(current_user.id, 'delete_receipt', str(d['id']), ip())
+        return jsonify({'success': True})
 
+    # ── exports ──────────────────────────────────────────────────────────
+    @app.route('/export_files', methods=['POST'])
+    @login_required
+    def export_files():
+        recs = (request.get_json(silent=True) or {}).get('records', [])
+        if not recs:
+            return jsonify({'error': 'No records to export'}), 400
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+            for r in recs:
+                base = secure_filename(os.path.splitext(r.get('filename', 'receipt'))[0]) or 'receipt'
+                zf.writestr(f'{base}_raw.txt', r.get('raw', ''))
+                zf.writestr(f'{base}_data.json', json.dumps(r.get('structured', {}), indent=4, ensure_ascii=False))
+        buf.seek(0)
+        ts = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+        return send_file(buf, as_attachment=True, download_name=f'receipts_export_{ts}.zip',
+                         mimetype='application/zip')
 
-@app.route('/export_excel')
-def export_excel():
-    lang = request.args.get('lang', 'eng')
-    try:
+    @app.route('/export_excel')
+    @login_required
+    def export_excel():
         import openpyxl
         from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-
-        conn = get_db()
+        lang = 'tur' if request.args.get('lang') == 'tur' else 'eng'
+        rows = ocr.get_records(current_user.id, lang)
         if lang == 'tur':
-            rows    = conn.execute('SELECT * FROM receipts_tr ORDER BY kayit_tarihi DESC').fetchall()
-            headers = ['ID','Şirket Adı','VKN','Tarih','Saat','Fiş No','Ürünler','Toplam KDV','Toplam Tutar','Kayıt Tarihi']
+            headers = ['ID', 'Şirket Adı', 'VKN', 'Tarih', 'Saat', 'Fiş No', 'Ürünler', 'Toplam KDV', 'Toplam Tutar', 'Kayıt Tarihi']
+            widths = [6, 22, 14, 14, 10, 12, 50, 12, 14, 22]
         else:
-            rows    = conn.execute('SELECT * FROM receipts_eng ORDER BY saved_datetime DESC').fetchall()
-            headers = ['ID','Company Name','Date','Items','Subtotal','Tax','Gratuity','Total','Saved At']
-        conn.close()
-
-        wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.title = "Turkish Receipts" if lang == 'tur' else "English Receipts"
-
-        hdr_fill   = PatternFill(start_color="1A1A2E", end_color="1A1A2E", fill_type="solid")
-        hdr_font   = Font(bold=True, color="E0C97F", size=11)
-        med_border = Border(left=Side(style='medium'),right=Side(style='medium'),
-                            top=Side(style='medium'),bottom=Side(style='medium'))
-        thn_border = Border(left=Side(style='thin'),right=Side(style='thin'),
-                            top=Side(style='thin'),bottom=Side(style='thin'))
-        alt_fill   = PatternFill(start_color="F5F0E8", end_color="F5F0E8", fill_type="solid")
-
+            headers = ['ID', 'Company Name', 'Date', 'Items', 'Subtotal', 'Tax', 'Gratuity', 'Total', 'Saved At']
+            widths = [6, 22, 14, 50, 12, 10, 12, 12, 22]
+        wb = openpyxl.Workbook(); ws = wb.active
+        ws.title = 'Turkish Receipts' if lang == 'tur' else 'English Receipts'
+        thin = Border(
+            left=Side(style='thin'), right=Side(style='thin'), top=Side(style='thin'), bottom=Side(style='thin'))
         for ci, h in enumerate(headers, 1):
-            cell = ws.cell(row=1, column=ci, value=h)
-            cell.font=hdr_font; cell.fill=hdr_fill
-            cell.alignment=Alignment(horizontal='center',vertical='center')
-            cell.border=med_border
-
-        for ri, row in enumerate(rows, 2):
-            r = dict(row)
+            c = ws.cell(row=1, column=ci, value=h)
+            c.font = Font(bold=True, color='E0C97F'); c.border = thin
+            c.fill = PatternFill(start_color='1A1A2E', end_color='1A1A2E', fill_type='solid')
+            c.alignment = Alignment(horizontal='center')
+        for ri, r in enumerate(rows, 2):
             if lang == 'tur':
-                try:
-                    items_str = '; '.join(
-                        f"{i.get('ad','')} %{i.get('kdv_oran','')} {i.get('fiyat','')}"
-                        for i in (json.loads(r['urunler']) if r.get('urunler') else []))
-                except: items_str = r.get('urunler','')
-                vals = [r.get('id'),r.get('sirket_adi'),r.get('vkn'),r.get('tarih'),
-                        r.get('saat'),r.get('fis_no'),items_str,
-                        r.get('toplam_kdv'),r.get('toplam_tutar'),r.get('kayit_tarihi')]
+                items = '; '.join(f"{i.get('ad','')} %{i.get('kdv_oran','')} {i.get('fiyat','')}" for i in r['urunler'])
+                vals = [r['id'], r['sirket_adi'], r['vkn'], r['tarih'], r['saat'], r['fis_no'], items,
+                        r['toplam_kdv'], r['toplam_tutar'], r['kayit_tarihi']]
             else:
-                try:
-                    items_str = '; '.join(
-                        f"{i.get('qty','?')}x {i.get('name','?')} ${i.get('price','?')}"
-                        for i in (json.loads(r['items']) if r.get('items') else []))
-                except: items_str = r.get('items','')
-                vals = [r.get('id'),r.get('company_name'),r.get('date'),items_str,
-                        r.get('subtotal'),r.get('tax'),r.get('gratuity'),
-                        r.get('total'),r.get('saved_datetime')]
-
-            for ci, val in enumerate(vals, 1):
-                cell = ws.cell(row=ri, column=ci, value=val)
-                cell.border=thn_border
-                cell.alignment=Alignment(horizontal='left',vertical='center')
-                if ri % 2 == 0: cell.fill=alt_fill
-
-        col_widths = [6,22,14,14,10,12,50,12,14,22] if lang=='tur' else [6,22,14,50,12,10,12,12,22]
-        for i,w in enumerate(col_widths,1):
+                items = '; '.join(f"{i.get('qty','?')}x {i.get('name','?')} ${i.get('price','?')}" for i in r['items'])
+                vals = [r['id'], r['company_name'], r['date'], items, r['subtotal'], r['tax'],
+                        r['gratuity'], r['total'], r['saved_datetime']]
+            for ci, v in enumerate(vals, 1):
+                ws.cell(row=ri, column=ci, value=v).border = thin
+        for i, w in enumerate(widths, 1):
             ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = w
-        ws.row_dimensions[1].height = 22
-
-        buf = io.BytesIO()
-        wb.save(buf); buf.seek(0)
-        fname = 'receipts_tr.xlsx' if lang=='tur' else 'receipts_eng.xlsx'
-        return send_file(buf, as_attachment=True, download_name=fname,
+        buf = io.BytesIO(); wb.save(buf); buf.seek(0)
+        return send_file(buf, as_attachment=True,
+                         download_name='receipts_tr.xlsx' if lang == 'tur' else 'receipts_eng.xlsx',
                          mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    except ImportError:
-        return jsonify({'error': 'openpyxl not installed'}), 500
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
 
+    return app
+
+
+app = create_app()
 
 if __name__ == '__main__':
-    app.run(debug=True, port=5000)
+    app.run(debug=False, host='127.0.0.1', port=5000)
