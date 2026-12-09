@@ -62,7 +62,7 @@ The paper describes the original single-user, local version. This repository goe
 |---|---|---|
 | Users | Single-user, local | Multi-user accounts with login and an admin panel |
 | Deployment | Local Windows setup | Docker Compose + Nginx (HTTPS) |
-| AI model | Llama 3.3 70B via Groq | Model set through `GROQ_MODEL` in `.env` |
+| AI model | Openai gpt-oss-120b via Groq | Model set through `GROQ_MODEL` in `.env` |
 | Security | – | CSRF protection, rate limiting, secure cookies, upload validation |
 
 The OCR preprocessing and the regex parsers follow the paper's method.
